@@ -257,3 +257,76 @@ test("onboarding refresh can be started with an ordinary click after its endpoin
   await expect(page.locator("select[name=ankiDeck]")).toHaveValue("Deck B");
   await expect(page.locator("#refresh-anki")).toBeEnabled();
 });
+
+test("the reading lesson respects the saved shortcut and quick start writes nothing", async ({ page }) => {
+  await loadUiPage(page, "onboarding");
+  await installUiRuntime(page, { settings: {
+    ...DEFAULT_SETTINGS,
+    translateShortcutKey: "Ctrl+Shift+K",
+    translation: { mode: "dictionary", fallbackToLlm: false }
+  } });
+  await page.addScriptTag({ path: resolve("dist/onboarding.js"), type: "module" });
+  const labels = page.locator("#opening [data-glossa-token-label]");
+  await expect(labels).toHaveCount(4);
+  await page.keyboard.press("Control+Shift+k");
+  await expect(labels).toHaveCount(0);
+  await page.getByRole("button", { name: "显示标注" }).click();
+  await expect(labels.first()).toHaveAttribute("data-glossa-visual", "黄昏");
+  await page.locator("#quick-start").click();
+  await expect(page.locator("#finish-heading")).toBeFocused();
+  await expect(page.locator("#summary-mode")).toHaveText("本地词典");
+  await expect(page.locator(".summary kbd")).toHaveText("Ctrl + Shift + K");
+  await page.locator("#back").click();
+  await expect(page.locator("#smart-heading")).toBeFocused();
+  await page.locator("#continue").click();
+  await page.locator("#continue").click();
+  await page.getByRole("button", { name: "steady" }).click();
+  await expect(page.locator("#card-meaning")).toHaveText("稳定的");
+  await page.getByRole("button", { name: "beam" }).click();
+  await expect(page.locator("#card-meaning")).toHaveText("光束");
+  const requests = await page.evaluate(() => (Reflect.get(window, "__glossaUiFixture") as { requests: { type: string }[] }).requests);
+  expect(requests.map(request => request.type)).toEqual(["settings.get"]);
+});
+
+test("switching to local and skipping Anki discard unfinished service edits", async ({ page }) => {
+  await loadUiPage(page, "onboarding");
+  await installUiRuntime(page);
+  await page.addScriptTag({ path: resolve("dist/onboarding.js"), type: "module" });
+  for (let i = 0; i < 5; i++) await page.locator("#continue").click();
+  await page.locator("input[name=aiEndpoint]").fill("invalid");
+  await expect(page.locator("input[name=aiEndpoint]")).toHaveAttribute("aria-invalid", "true");
+  await page.locator("select[name=translationMode]").selectOption("dictionary");
+  await page.locator("#continue").click();
+  await expect(page.locator("#anki-heading")).toBeFocused();
+  await page.locator("input[name=ankiEndpoint]").fill("https://new.test");
+  await page.locator("input[name=ankiRequestTimeoutSeconds]").fill("0");
+  await page.locator("#skip-anki").click();
+  await expect(page.locator("#finish-heading")).toBeFocused();
+  const requests = await page.evaluate(() => (Reflect.get(window, "__glossaUiFixture") as { requests: { type: string; payload: unknown }[] }).requests);
+  expect(requests.filter(request => request.type === "settings.patch").map(request => request.payload)).toEqual([
+    { patch: { translation: { mode: "dictionary" } } }
+  ]);
+});
+
+test("all reading lessons fit at 320 pixels and show the real inline style", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 490 });
+  await loadUiPage(page, "onboarding");
+  await installUiRuntime(page, { settings: { ...DEFAULT_SETTINGS, translation: { mode: "dictionary", fallbackToLlm: false } } });
+  await page.addScriptTag({ path: resolve("dist/onboarding.js"), type: "module" });
+  for (let i = 1; i <= 8; i++) {
+    const step = page.locator("[data-step]:not([hidden])");
+    await expect(step.locator("h1")).toBeFocused();
+    if (i === 5) {
+      const size = page.locator("input[name=glossFontSize]");
+      await size.fill("20");
+      const gloss = page.locator("#gloss-preview [data-glossa-token-label]").first();
+      await expect(gloss).toHaveCSS("font-size", "20px");
+      await page.locator("#reset-appearance").click();
+      await expect(gloss).toHaveCSS("font-size", DEFAULT_SETTINGS.appearance.fontSize + "px");
+    }
+    expect(await step.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await expect(page.locator("#continue")).toBeInViewport({ ratio: 1 });
+    if (i < 8) await page.locator(i === 7 ? "#skip-anki" : "#continue").click();
+  }
+});

@@ -44,7 +44,11 @@ export function applySettingsFormConstraints(form: HTMLFormElement): void {
   }
 }
 
-export function readSettingsForm(form: HTMLFormElement, base: GlossaSettings = DEFAULT_SETTINGS): GlossaSettings {
+export function readSettingsForm(
+  form: HTMLFormElement,
+  base: GlossaSettings = DEFAULT_SETTINGS,
+  fields?: readonly (keyof GlossaSettings)[]
+): GlossaSettings {
   applySettingsFormConstraints(form);
   const provider = (readOptionalInput(form, "provider") ?? base.ai.provider) as AiProvider;
   const apiKeyValue = readOptionalInput(form, "apiKey");
@@ -81,7 +85,7 @@ export function readSettingsForm(form: HTMLFormElement, base: GlossaSettings = D
   const fontSize = hasControl(form, "glossFontSize")
     ? Number(readFormInput(form, "glossFontSize"))
     : base.appearance.fontSize;
-  return validateSettings({
+  const values = {
     shortcutKey: readOptionalInput(form, "shortcutKey")?.trim() || base.shortcutKey,
     translateShortcutKey: readOptionalInput(form, "translateShortcutKey")?.trim() || base.translateShortcutKey,
     autoTranslateEnabled: hasControl(form, "autoTranslateEnabled") ? readFormCheckbox(form, "autoTranslateEnabled") : base.autoTranslateEnabled,
@@ -126,7 +130,11 @@ export function readSettingsForm(form: HTMLFormElement, base: GlossaSettings = D
         ? secondsToMs(readFormInput(form, "duplicatePromptSeconds"))
         : base.anki.duplicatePromptMs
     }
-  });
+  };
+  // An unfinished field in a different lesson must not block or change this one.
+  return validateSettings(fields
+    ? { ...base, ...Object.fromEntries(fields.map(field => [field, values[field]])) }
+    : values);
 }
 
 export function writeSettingsForm(form: HTMLFormElement, settings: GlossaSettings): void {
@@ -137,13 +145,7 @@ export function writeSettingsForm(form: HTMLFormElement, settings: GlossaSetting
   setFormInput(form, "learningWindowDays", String(settings.learningWindowDays));
   setFormInput(form, "glossCacheTtlHours", String(msToHours(settings.glossCacheTtlMs)));
   setFormInput(form, "knownWordList", settings.knownWordList);
-  setFormInput(form, "glossTextColor", settings.appearance.textColor);
-  setFormInput(form, "glossBackgroundColor", settings.appearance.backgroundColor);
-  setFormInput(form, "cardSuccessBackgroundColor", settings.appearance.cardSuccessBackgroundColor);
-  setFormInput(form, "cardErrorBackgroundColor", settings.appearance.cardErrorBackgroundColor);
-  setFormInput(form, "glossBackgroundOpacity", String(settings.appearance.backgroundOpacity));
-  setFormInput(form, "glossFontFamily", settings.appearance.fontFamily);
-  setFormInput(form, "glossFontSize", String(settings.appearance.fontSize));
+  writeAppearance(form, settings.appearance);
   setFormInput(form, "translationMode", settings.translation.mode);
   setFormChecked(form, "fallbackToLlm", settings.translation.fallbackToLlm);
   setFormInput(form, "jevEndpoint", settings.jev.endpoint);
@@ -163,6 +165,16 @@ export function writeSettingsForm(form: HTMLFormElement, settings: GlossaSetting
   setFormInput(form, "duplicatePromptSeconds", String(msToSeconds(settings.anki.duplicatePromptMs)));
   setFormInput(form, "glossPrompt", settings.prompts.gloss);
   setFormInput(form, "ankiPrompt", settings.prompts.ankiCard);
+}
+
+export function writeAppearance(form: HTMLFormElement, appearance: AppearanceSettings): void {
+  setFormInput(form, "glossTextColor", appearance.textColor);
+  setFormInput(form, "glossBackgroundColor", appearance.backgroundColor);
+  setFormInput(form, "cardSuccessBackgroundColor", appearance.cardSuccessBackgroundColor);
+  setFormInput(form, "cardErrorBackgroundColor", appearance.cardErrorBackgroundColor);
+  setFormInput(form, "glossBackgroundOpacity", String(appearance.backgroundOpacity));
+  setFormInput(form, "glossFontFamily", appearance.fontFamily);
+  setFormInput(form, "glossFontSize", String(appearance.fontSize));
 }
 
 /**
