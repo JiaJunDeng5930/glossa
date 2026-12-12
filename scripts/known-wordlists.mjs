@@ -11,7 +11,7 @@ const wordPattern = /^[a-z]+(?:[-'][a-z]+)*$/;
 const descriptorIds = new Set(KNOWN_WORD_LISTS.map(({ id }) => id));
 if (descriptorIds.size !== KNOWN_WORD_LISTS.length
     || new Set(KNOWN_WORD_LISTS.map(({ file }) => file)).size !== KNOWN_WORD_LISTS.length
-    || KNOWN_WORD_LISTS.some(({ file }) => file !== `assets/known-wordlists/${basename(file)}` || !file.endsWith(".txt"))) {
+    || KNOWN_WORD_LISTS.some(({ id }) => !/^[a-z0-9-]+$/.test(id))) {
   throw new Error("Known-word-list descriptors must have unique IDs and unique asset filenames.");
 }
 
@@ -37,7 +37,7 @@ if (command === "--check") {
   if (metadataIds.length !== descriptorIds.size || metadataIds.some((id) => !descriptorIds.has(id))) {
     errors.push("Source metadata must cover exactly the known-word-list descriptors.");
   }
-  for (const { id, file } of KNOWN_WORD_LISTS) {
+  for (const { id, source: file } of KNOWN_WORD_LISTS) {
     const generated = outputs.get(id);
     const record = metadata[id]?.asset;
     if (record?.sha256 !== digest(generated.bytes) || record?.lineCount !== generated.count) {
@@ -56,7 +56,7 @@ if (command === "--check") {
 } else {
   const outputDir = resolve(options["--output-dir"]);
   await mkdir(outputDir, { recursive: true });
-  for (const { id, file } of KNOWN_WORD_LISTS) {
+  for (const { id, source: file } of KNOWN_WORD_LISTS) {
     await writeFile(resolve(outputDir, basename(file)), outputs.get(id).bytes);
   }
   console.log(`Derived ${outputs.size} known-wordlists in ${outputDir}.`);

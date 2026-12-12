@@ -1,3 +1,4 @@
+import { KNOWN_WORD_LISTS } from "../src/shared/knownWordLists.ts";
 import { watch as watchFs } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, normalize, relative, resolve, sep } from "node:path";
@@ -40,13 +41,6 @@ const publishedAssetPaths = [
   "onboarding.css",
   "options.css",
   "popup.css",
-  "known-wordlists/cet4.txt",
-  "known-wordlists/cet6.txt",
-  "known-wordlists/coca-20000.txt",
-  "known-wordlists/gre.txt",
-  "known-wordlists/junior-high.txt",
-  "known-wordlists/senior-high.txt",
-  "known-wordlists/toefl.txt",
   "known-wordlists/sources.json"
 ];
 
@@ -130,7 +124,8 @@ async function writeManifest() {
 async function copyPublishedAssets() {
   const sourceRoot = resolve(root, "assets");
   const actualAssetPaths = await collectRelativeFiles(sourceRoot);
-  const expected = new Set([...publishedAssetPaths, dictionaryRoot + "manifest.json", ...sourceParts]);
+  const sourceLists = KNOWN_WORD_LISTS.map(({ source }) => source.slice("assets/".length));
+  const expected = new Set([...publishedAssetPaths, dictionaryRoot + "manifest.json", ...sourceParts, ...sourceLists]);
   const unexpected = actualAssetPaths.filter((path) => !expected.has(path));
   if (unexpected.length > 0) {
     throw new Error(`Unclassified assets would be omitted from the extension: ${unexpected.join(", ")}`);

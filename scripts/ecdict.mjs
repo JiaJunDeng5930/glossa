@@ -1,9 +1,10 @@
+import { KNOWN_WORD_LISTS } from "../src/shared/knownWordLists.ts";
 import { partitionName, RareWords, wordHash } from "../src/shared/services/dictionaryTable.ts";
 import { assertPhrases, compilePhrases } from "./dictionaryPhrases.ts";
 import { compileReadingLists, encodeTable } from "./packDictionary.ts";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync, gunzipSync } from "node:zlib";
 
@@ -103,11 +104,9 @@ export async function packEcdictAssets() {
   const partitions = {};
   const frequent = new Set();
   const presets = new Map();
-  const lists = resolve(root, "assets/known-wordlists");
-  for (const file of await readdir(lists)) {
-    if (!file.endsWith(".txt")) continue;
-    const words = new Set((await readFile(resolve(lists, file), "utf8")).toLowerCase().split(/\s+/).filter(Boolean));
-    presets.set(file, words);
+  for (const { source, file } of KNOWN_WORD_LISTS) {
+    const words = new Set((await readFile(resolve(root, source), "utf8")).toLowerCase().split(/\s+/).filter(Boolean));
+    presets.set(basename(file), words);
     for (const word of words) frequent.add(word);
   }
   const common = new Map();
