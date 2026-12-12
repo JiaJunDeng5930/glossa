@@ -3103,3 +3103,47 @@ test("preserves article text, type and structure inside a dark site with aggress
   await expect(page.locator("article p [data-glossa-token]")).toHaveCount(0);
   await expect(page.locator("article p")).toHaveText(sentence);
 });
+
+test("a single chapter-sized text node keeps complete words and sentence offsets through deep scrolling", async ({ page }) => {
+  const size = 8192;
+  const line = (i: number) => "The quasar" + letters(i) + " is in the room.";
+  const chapter = Array.from({ length: size }, (_, index) => line(index)).join("\n");
+  await page.evaluate(() => {
+    const original = Range.prototype.getClientRects;
+    let reads = 0;
+    Range.prototype.getClientRects = function () {
+      Reflect.set(window, "rangeReads", ++reads);
+      return original.call(this);
+    };
+  });
+  await installReadingPage(page, `<article><p id="reader" style="white-space:pre-wrap;overflow:auto;
+    width:540px;height:270px;line-height:36px">${chapter}</p></article>`);
+  const reader = page.locator("#reader");
+  const label = (i: number) => reader.locator('[data-glossa-surface="quasar' + letters(i) + '"]');
+  await expect(label(0)).toBeVisible();
+  await expect(label(4097)).toHaveCount(0);
+  await reader.evaluate(node => { node.scrollTop = node.scrollHeight / 2; });
+  await expect(label(4099)).toBeVisible();
+  await reader.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  await expect(label(size - 1)).toBeVisible();
+  await expect(label(1000)).toHaveCount(0);
+  expect(await reader.textContent()).toBe(chapter);
+  const { sentences, reads } = await page.evaluate(() => {
+    type Chunk = { type: string; payload: { sentences: { text: string; tokens: { surface: string; startOffset: number; endOffset: number }[] }[] } };
+    const messages = Reflect.get(window, "__glossaMessages") as Chunk[];
+    return {
+      reads: Reflect.get(window, "rangeReads") as number,
+      sentences: messages.filter(item => item.type === "gloss.scan.chunk").flatMap(item => item.payload.sentences)
+    };
+  });
+  expect(reads).toBeLessThan(800);
+  expect(sentences.length).toBeGreaterThan(12);
+  for (const sentence of sentences) {
+    expect(sentence.text).toMatch(/^The quasar[a-z]+ is in the room\.$/);
+    for (const token of sentence.tokens) expect(sentence.text.slice(token.startOffset, token.endOffset)).toBe(token.surface);
+  }
+  await page.keyboard.press("Control+Shift+g");
+  await expect(reader.locator("glossa-word")).toHaveCount(0);
+  expect(await reader.evaluate(node => node.childNodes.length)).toBe(1);
+  expect(await reader.textContent()).toBe(chapter);
+});
