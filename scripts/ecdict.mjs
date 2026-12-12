@@ -96,19 +96,25 @@ async function generateAssets() {
 }
 
 /**
- * Keep common words and their inflections in a single file. Hashing the
- * remaining words keeps individual reads small even for frequent initials.
+ * The worker starts reading this table before it has the first sentence.
+ * The CET-6 vocabulary and its word forms cover many first-screen hits
+ * without pinning every advanced preset in memory. All presets still use
+ * the full dictionary for their forms, regardless of the physical file.
  */
 export async function packEcdictAssets() {
   const files = new Map();
   const partitions = {};
-  const frequent = new Set();
   const presets = new Map();
-  for (const { source, file } of KNOWN_WORD_LISTS) {
+  const presetWords = new Set();
+  const forms = new Map();
+  let frequent;
+  for (const { source, file, id } of KNOWN_WORD_LISTS) {
     const words = new Set((await readFile(resolve(root, source), "utf8")).toLowerCase().split(/\s+/).filter(Boolean));
     presets.set(basename(file), words);
-    for (const word of words) frequent.add(word);
+    if (id === "cet6") frequent = words;
+    for (const word of words) presetWords.add(word);
   }
+  if (!frequent?.size) throw new Error("Missing common dictionary vocabulary");
   const common = new Map();
   const partitionsByName = new Map();
   const rare = new RareWords();
@@ -120,6 +126,7 @@ export async function packEcdictAssets() {
   };
   const source = await checkEcdictAssets((_initial, content) => {
     for (const [word, entry] of Object.entries(content)) {
+      if (entry[1].some(base => presetWords.has(base))) forms.set(word, entry);
       const match = frequent.has(word) || entry[1].some(base => frequent.has(base));
       if (match) common.set(word, entry);
       else {
@@ -136,7 +143,7 @@ export async function packEcdictAssets() {
   const manifest = { ...source, format: 5, partitions };
   delete manifest.phrases;
   files.set("manifest.json", JSON.stringify(manifest));
-  return { source, files, readingLists: compileReadingLists(presets, common) };
+  return { source, files, readingLists: compileReadingLists(presets, forms) };
 }
 
 export async function checkEcdictAssets(partitionReady) {
