@@ -274,16 +274,14 @@ function textPointFromCoordinates(doc: Document, x: number, y: number, element: 
 }
 
 function wordAtClickPoint(node: Text, offset: number, x: number, y: number): RegExpMatchArray | undefined {
-  const text = node.nodeValue ?? "";
-  for (const match of text.matchAll(WORD_PATTERN)) {
-    const start = match.index ?? 0;
-    const end = start + match[0].length;
-    if (offset >= start && offset < end) {
-      return match as RegExpExecArray;
-    }
-    if (offset === end && pointInsideTextRange(node, start, end, x, y)) {
-      return match as RegExpExecArray;
-    }
+  const pattern = new RegExp(WORD_PATTERN);
+  // A caret in the last line of a chapter needs only the surrounding word.
+  let from = offset;
+  while (from > 0 && /[A-Za-z'’-]/.test(node.data[from - 1]!)) from--;
+  pattern.lastIndex = from;
+  for (let match = pattern.exec(node.data); match && match.index <= offset; match = pattern.exec(node.data)) {
+    const end = match.index + match[0].length;
+    if (offset < end || (offset === end && pointInsideTextRange(node, match.index, end, x, y))) return match;
   }
   return undefined;
 }

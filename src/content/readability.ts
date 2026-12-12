@@ -88,10 +88,14 @@ export function isEditing(event: Event): boolean {
 }
 
 /** Keep offsets stable for the original Range even when the sentence contains contact details. */
-export function maskAddresses(text: string): string {
+export function maskAddresses(text: string, marker = "·"): string {
   if (!/@|https?:\/\/|www\./i.test(text)) return text;
-  return text.replace(/(?:\b(?:https?:\/\/|www\.)[^\s<>]+|[\w.+-]{1,64}@[\w.-]+\.[a-z]{2,})/gi,
-    value => "·".repeat(value.length));
+  return text.replace(/(?:\b(?:https?:\/\/|www\.)[^\s<>]+|(?:mailto:)?[\w.+-]{1,64}@[\w.-]+\.[a-z]{2,})/gi, value => {
+    // The final sentence delimiter is usually outside a linked address.
+    let end = value.length;
+    while (end && /[.!?,;:'")\]}。！？、，’”]/u.test(value[end - 1]!)) end--;
+    return marker.repeat(end) + value.slice(end);
+  });
 }
 
 export async function yieldToPage(): Promise<void> {

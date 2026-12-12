@@ -65,6 +65,13 @@ describe("content scanner", () => {
     });
   });
 
+  it("does not turn inline highlights into fragments of a compound word", async () => {
+    document.body.innerHTML = "<p>The <mark>light</mark>house overlooks the harbor.</p>";
+    const result = await scanDocumentText(document, new Set(["the"]));
+    expect(result.tokens.map(token => token.surface)).toEqual(["overlooks", "harbor"]);
+    expect(result.sentences[0]!.text).toBe("The lighthouse overlooks the harbor.");
+  });
+
   it("keeps rendered source words in sentence context during rescans", async () => {
     document.body.innerHTML = `<p>A patient reader notices subtle patterns.</p>`;
     renderWord(document.querySelector("p")!.firstChild as Text, "patient");
