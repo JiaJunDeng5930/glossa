@@ -335,3 +335,26 @@ it('yields and can cancel while discovering a tree with no word candidates', asy
   expect(stats.candidateWords).toBe(0);
   expect(stats.rejectedByText).toBeLessThan(3000);
 });
+
+it("keeps private editors, navigation, technical text and nested controls out of automatic glosses", async () => {
+  document.body.innerHTML = `
+    <nav>Account preferences</nav>
+    <section role="toolbar">Document settings</section>
+    <div contenteditable="plaintext-only">Personal journal</div>
+    <div role="textbox">Unpublished message</div>
+    <div inert>Stale suggestions</div>
+    <div class="monaco-editor">Private collection</div>
+    <button>Restore previous changes</button>
+    <p>Children’s stories aren’t stored in record_id or version2 or café.</p>
+  `;
+  const { tokens } = await scanDocumentText(document, new Set(["or"]));
+  expect(tokens.map(token => token.surface)).toEqual(["Children’s", "stories", "aren’t", "stored"]);
+  expect(tokens[0]?.lemma).toBe("children's");
+});
+
+it("excludes input around URLs and email addresses from requests", async () => {
+  document.body.innerHTML = "<p>Reach anyone@example.org at https://my.test/private/studies?q=token for assistance.</p>";
+  const { tokens } = await scanDocumentText(document, new Set(["for"]));
+  expect(tokens.map(token => token.surface)).toEqual(["Reach", "assistance"]);
+  expect(tokens[0]?.sentenceText).not.toMatch(/example|private|token/);
+});

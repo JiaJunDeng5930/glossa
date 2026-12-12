@@ -226,9 +226,9 @@ test("content bundle applies saved appearance and shortcuts without changing the
   await expect(page.locator("[data-glossa-token]")).toHaveCount(0);
 });
 
-test("content bundle reconciles settings changed while the initial word list loads", async ({ page }) => {
+test("manual pages defer the word list until activation and honor edits during loading", async ({ page }) => {
   await page.setContent("<main><p>Deferred archive appears here.</p></main>");
-  await installChromeRuntime(page, { autoTranslateEnabled: false, knownWordList: "junior-high" });
+  await installChromeRuntime(page, { translateShortcutKey: "Ctrl+Shift+G", autoTranslateEnabled: false, knownWordList: "junior-high" });
   await page.evaluate(() => {
     chrome.runtime.getURL = () => "https://wordlists.test/junior-high.txt";
     let resolveList!: (response: Response) => void;
@@ -249,6 +249,9 @@ test("content bundle reconciles settings changed while the initial word list loa
     });
   });
   await page.addScriptTag({ type: "module", path: resolve("dist/content.js") });
+  await page.waitForFunction(() => document.getElementById("glossa-overlay"));
+  expect(await page.evaluate(() => Reflect.get(window, "__glossaKnownWordsPending"))).toBeUndefined();
+  await pressTranslationShortcut(page);
   await page.waitForFunction(() => Reflect.get(window, "__glossaKnownWordsPending") === true);
 
   await page.evaluate(() => {
@@ -2817,4 +2820,91 @@ for (const viewportWidth of [1440, 390, 320]) {
   });
 }
 
+});
+
+async function installReadingPage(page: Page, html: string): Promise<void> {
+  await page.setContent(`<!doctype html><meta charset="utf-8"><style>
+    body { margin: 0; font: 16px/1.6 Georgia; } p { margin: 0; }
+  </style>${html}`);
+  await installChromeRuntime(page, { autoTranslateEnabled: true, translateShortcutKey: "Ctrl+Shift+G" });
+  await installTraceCapture(page);
+  await page.evaluate(() => {
+    type Chunk = { payload: { scanId: string; sentences: { tokens: { id: string; surface: string }[] }[] } };
+    Reflect.set(window, "__glossaOnScan", ({ payload }: Chunk, emit: (response: unknown) => void) => {
+      const token = Reflect.get(window, "glossToken") as (...args: unknown[]) => unknown;
+      const done = Reflect.get(window, "glossDone") as (id: string) => unknown;
+      for (const item of payload.sentences.flatMap(sentence => sentence.tokens)) {
+        emit(token(payload.scanId, item.id, "ready", { tokenId: item.id, targetText: item.surface, display: "释义" }));
+      }
+      emit(done(payload.scanId));
+    });
+  });
+  await page.addScriptTag({ type: "module", path: resolve("dist/content.js") });
+}
+
+test("long articles revisit only visible text and preserve earlier glosses after a deep jump", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 480 });
+  const paragraphs = Array.from({ length: 4000 }, (_, i) =>
+    `<p style="height:90px">The <em>archive${letters(i)}</em> is in the room.</p>`).join("");
+  await installReadingPage(page, `<article>${paragraphs}</article>`);
+  const first = page.locator("p").first().locator("em [data-glossa-token]");
+  await expect(first).toHaveCount(1);
+  await page.waitForFunction(() => (Reflect.get(window, "__glossaTraceEvents") as { operation: string }[]).some(e => e.operation === "content.scan"));
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(page.locator("p").last().locator("em [data-glossa-token]")).toHaveCount(1);
+  await expect(first).toHaveCount(1);
+  const scans = await page.evaluate(() => {
+    const events = Reflect.get(window, "__glossaTraceEvents") as { operation: string; details: { scannedTextNodes: number } }[];
+    return events.filter(e => e.operation === "content.scan").map(e => e.details.scannedTextNodes);
+  });
+  expect(scans.length).toBeGreaterThan(1);
+  expect(Math.max(...scans)).toBeLessThan(60);
+  expect(await page.locator("p").nth(2900).locator("[data-glossa-token]").count()).toBe(0);
+});
+
+test("reveals collapsed text, rescans on resize, and leaves editor shortcuts alone", async ({ page }) => {
+  await page.setViewportSize({ width: 690, height: 480 });
+  await installReadingPage(page, `
+    <style>@media (max-width: 700px) { #wide { display: none } }</style>
+    <article>
+      <details><summary>Examples</summary><p id="fold">The quizzical expression.</p></details>
+      <p id="wide">A wider illustration.</p>
+      <section id="private" contenteditable="plaintext-only">Never translate drafts.</section>
+      <div role="textbox" tabindex="0">A private editor.</div>
+      <nav>Interactive navigation.</nav>
+      <p id="plain">Start reading here.</p>
+    </article>`);
+  await expect(page.locator("#plain [data-glossa-token]").first()).toBeVisible();
+  await expect(page.locator("#fold [data-glossa-token],#wide [data-glossa-token],#private [data-glossa-token],nav [data-glossa-token]")).toHaveCount(0);
+  for (const selector of ["#private", "[role=textbox]"]) {
+    await page.locator(selector).focus();
+    await pressTranslationShortcut(page);
+    await page.keyboard.down("Alt");
+    await expect(page.locator("html")).not.toHaveAttribute("data-glossa-selecting", "true");
+    await page.keyboard.up("Alt");
+  }
+  await expect(page.locator("#plain [data-glossa-token]").first()).toBeVisible();
+  await page.locator("summary").click();
+  await expect(page.locator("#fold [data-glossa-surface=quizzical]")).toBeVisible();
+  await page.setViewportSize({ width: 920, height: 480 });
+  await expect(page.locator("#wide [data-glossa-surface=wider]")).toBeVisible();
+  await page.locator("#private").evaluate(element => element.removeAttribute("contenteditable"));
+  await expect(page.locator("#private [data-glossa-surface=drafts]")).toBeVisible();
+});
+
+test("keeps pace with a continuously changing feed and reused rows", async ({ page }) => {
+  await installReadingPage(page, '<div id="ticker" aria-hidden="true"></div><article><p>Original paragraph here.</p></article>');
+  await expect(page.locator("[data-glossa-surface=Original]")).toBeVisible();
+  await page.evaluate(() => {
+    const ticker = document.querySelector("#ticker")!;
+    const timer = setInterval(() => { ticker.textContent = String(performance.now()); }, 20);
+    Reflect.set(window, "__ticker", timer);
+    document.querySelector("article p")!.textContent = "Replacement narrative here.";
+  });
+  await expect(page.locator("[data-glossa-surface=Replacement]")).toBeVisible();
+  await expect(page.locator("[data-glossa-surface=Original]")).toHaveCount(0);
+  await page.evaluate(() => clearInterval(Reflect.get(window, "__ticker") as number));
+  await pressTranslationShortcut(page);
+  await expect(page.locator("article")).toHaveText("Replacement narrative here.");
+  await expect(page.locator("article [data-glossa-token]")).toHaveCount(0);
 });

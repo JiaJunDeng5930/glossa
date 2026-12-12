@@ -1,9 +1,9 @@
-import { isKnownLemma } from "../core/lexicon";
+import type { ViewportText } from "./viewport";
 import { normalizeLemma } from "../core/state";
 import type { SentenceCandidate, TokenCandidate } from "../shared/types";
 import { createAsyncSentenceContextResolver, type SentenceContext } from "./context";
 import { fingerprint, occurrencesFor } from "./occurrence";
-import { WORD_PATTERN, isReadableElement, yieldToPage, type ReadingPolicy } from "./readability";
+import { WORD_PATTERN, maskAddresses, isReadableElement, yieldToPage, composedParent, type ReadingPolicy } from "./readability";
 
 export interface ScannedToken extends TokenCandidate {
   readingPolicy?: ReadingPolicy;
@@ -51,6 +51,7 @@ export interface ScanChunkOptions extends ScanOptions {
   maxChunkDelayMs?: number;
   shouldContinue?: () => boolean;
   onShadowRoot?: (root: ShadowRoot) => void;
+  viewport?: ViewportText | undefined;
 }
 
 export async function scanDocumentTextInChunks(
@@ -61,7 +62,10 @@ export async function scanDocumentTextInChunks(
 ): Promise<ScanStats> {
   const stats = createScanStats();
   const registry = occurrencesFor(doc);
-  const textNodes = doc.body ? discoverTextNodes(doc.body, stats, options.onShadowRoot) : [];
+  const textNodes = options.viewport?.nodes(stats, options.onShadowRoot)
+    ?? (doc.body ? discoverTextNodes(doc.body, stats, options.onShadowRoot) : []);
+  const clipping = new WeakMap<Element, ClipBox>();
+  const probe = options.requireRenderableRange ? doc.createRange() : undefined;
   const shouldContinue = options.shouldContinue ?? (() => true);
   let sliceStarted = nowMs();
   const lemmaCounts = new Map<string, number>();
@@ -80,7 +84,7 @@ export async function scanDocumentTextInChunks(
   const maxTokensPerChunk = options.maxTokensPerChunk ?? 64;
   const maxChunkDelayMs = options.maxChunkDelayMs ?? 16;
   // @behavior glossa.page_translation.generation_refresh.snapshot One scan keeps an immutable refresh-key snapshot across every streamed chunk.
-  const forceRefreshKeys = options.forceRefreshKeys ? new Set(options.forceRefreshKeys) : undefined;
+  const forceRefreshKeys = options.forceRefreshKeys?.size ? new Set(options.forceRefreshKeys) : undefined;
 
   const flushChunk = async (): Promise<boolean> => {
     if (!shouldContinue()) return false;
@@ -130,8 +134,8 @@ export async function scanDocumentTextInChunks(
     if (nowMs() - sliceStarted >= 8) { await yieldToPage(); sliceStarted = nowMs(); }
     if (!textNode) continue;
     stats.scannedTextNodes += 1;
-    const text = textNode.nodeValue ?? "";
-    for (const wordMatch of text.matchAll(WORD_PATTERN)) {
+    const text = textNode.data;
+    for (const wordMatch of maskAddresses(text).matchAll(WORD_PATTERN)) {
       if (!shouldContinue()) return stats;
       if (nowMs() - sliceStarted >= 8) { await yieldToPage(); sliceStarted = nowMs(); }
       const surface = wordMatch[0];
@@ -140,12 +144,26 @@ export async function scanDocumentTextInChunks(
         continue;
       }
       const lemma = normalizeLemma(surface);
-      if (isKnownLemma(knownWords, lemma)) {
+      if (knownWords.has(lemma)) {
         stats.rejectedByKnownWord += 1;
         continue;
       }
       const nodeStartOffset = wordMatch.index ?? 0;
       const nodeEndOffset = nodeStartOffset + surface.length;
+      const count = lemmaCounts.get(lemma) ?? 0;
+      if (count >= maxOccurrencesPerLemma && !forceRefreshKeys) {
+        stats.rejectedByFrequency++;
+        continue;
+      }
+      if (probe) {
+        const location = textNode.isConnected
+          ? { node: textNode, start: nodeStartOffset, end: nodeEndOffset }
+          : registry.locate({ textNode, nodeStartOffset, nodeEndOffset, surface });
+        if (!location || !hasRenderableRange(probe, location, options.requireViewportRange ? clipping : undefined)) {
+          stats.rejectedByVisibility++;
+          continue;
+        }
+      }
       const context = await resolveSentenceContext(textNode, nodeStartOffset, nodeEndOffset);
       if (!context || context.text.length < minContextChars) {
         stats.rejectedByText += 1;
@@ -157,14 +175,8 @@ export async function scanDocumentTextInChunks(
         startOffset: context.startOffset,
         endOffset: context.endOffset
       })) === true;
-      const count = lemmaCounts.get(lemma) ?? 0;
       if (count >= maxOccurrencesPerLemma && !forceRefresh) {
         stats.rejectedByFrequency += 1;
-        continue;
-      }
-      const currentLocation = registry.locate({ textNode, nodeStartOffset, nodeEndOffset, surface } as ScannedToken);
-      if (options.requireRenderableRange && (!currentLocation || !hasRenderableRange(currentLocation.node, currentLocation.start, currentLocation.end, options.requireViewportRange === true))) {
-        stats.rejectedByVisibility += 1;
         continue;
       }
       const sentenceId = sentenceIdFor(context);
@@ -270,86 +282,57 @@ function hasMeaningfulText(text: string | null): boolean {
   return typeof text === "string" && /[A-Za-z]/.test(text);
 }
 
-function hasRenderableRange(textNode: Text, startOffset: number, endOffset: number, requireViewportRange: boolean): boolean {
-  const doc = textNode.ownerDocument;
-  const range = doc.createRange();
-  try {
-    range.setStart(textNode, startOffset);
-    range.setEnd(textNode, endOffset);
-    const rects = range.getClientRects();
-    return Array.from(rects).some((rect) => {
-      if (rect.width <= 0 || rect.height <= 0) {
-        return false;
-      }
-      return !requireViewportRange || intersectsVisibleArea(rect, textNode, doc);
-    });
-  } catch {
-    return false;
-  } finally {
-    range.detach();
+interface ClipBox { left: number; right: number; top: number; bottom: number }
+
+function hasRenderableRange(
+  probe: Range,
+  { node, start, end }: { node: Text; start: number; end: number },
+  clipping?: WeakMap<Element, ClipBox>
+): boolean {
+  if (end > node.length) return false;
+  probe.setStart(node, start);
+  probe.setEnd(node, end);
+  const clip = clipping && clipFor(node, clipping);
+  const rects = probe.getClientRects();
+  for (let i = 0; i < rects.length; i++) {
+    const rect = rects[i]!;
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    if (!clip || (Math.min(clip.right, rect.right) > Math.max(clip.left, rect.left)
+      && Math.min(clip.bottom, rect.bottom) > Math.max(clip.top, rect.top))) return true;
   }
+  return false;
 }
 
-function intersectsVisibleArea(rect: DOMRect, textNode: Text, doc: Document): boolean {
+function clipFor(node: Text, cache: WeakMap<Element, ClipBox>): ClipBox {
+  const doc = node.ownerDocument;
   const view = doc.defaultView;
-  const width = view?.innerWidth ?? doc.documentElement.clientWidth;
-  const height = view?.innerHeight ?? doc.documentElement.clientHeight;
-  let left = Math.max(rect.left, 0);
-  let right = Math.min(rect.right, width);
-  let top = Math.max(rect.top, 0);
-  let bottom = Math.min(rect.bottom, height);
-  if (!hasPositiveArea(left, right, top, bottom)) {
-    return false;
+  const ancestors: Element[] = [];
+  let clip: ClipBox = { top: 0, left: 0, right: view?.innerWidth ?? doc.documentElement.clientWidth, bottom: view?.innerHeight ?? doc.documentElement.clientHeight };
+  for (let element = composedParent(node); element; element = composedParent(element)) {
+    const cached = cache.get(element);
+    if (cached) { clip = cached; break; }
+    ancestors.push(element);
   }
-  let element = firstClipAncestor(textNode);
-  while (element) {
-    if (!view?.getComputedStyle) {
-      return true;
+  for (const element of ancestors.reverse()) {
+    const style = view?.getComputedStyle(element);
+    const x = style && clipsOverflow(style.overflowX || style.overflow);
+    const y = style && clipsOverflow(style.overflowY || style.overflow);
+    if (x || y) {
+      const rect = element.getBoundingClientRect();
+      clip = {
+        left: x ? Math.max(clip.left, rect.left) : clip.left,
+        right: x ? Math.min(clip.right, rect.right) : clip.right,
+        top: y ? Math.max(clip.top, rect.top) : clip.top,
+        bottom: y ? Math.min(clip.bottom, rect.bottom) : clip.bottom
+      };
     }
-    const style = view.getComputedStyle(element);
-    const clipsX = clipsOverflow(style.overflowX || style.overflow);
-    const clipsY = clipsOverflow(style.overflowY || style.overflow);
-    if (clipsX || clipsY) {
-      const clipRect = element.getBoundingClientRect();
-      if (clipsX) {
-        left = Math.max(left, clipRect.left);
-        right = Math.min(right, clipRect.right);
-      }
-      if (clipsY) {
-        top = Math.max(top, clipRect.top);
-        bottom = Math.min(bottom, clipRect.bottom);
-      }
-      if (!hasPositiveArea(left, right, top, bottom)) {
-        return false;
-      }
-    }
-    element = nextClipAncestor(element);
+    cache.set(element, clip);
   }
-  return true;
-}
-
-function firstClipAncestor(textNode: Text): Element | null {
-  if (textNode.parentElement) {
-    return textNode.parentElement;
-  }
-  const root = textNode.getRootNode();
-  return root instanceof ShadowRoot ? root.host : null;
-}
-
-function nextClipAncestor(element: Element): Element | null {
-  if (element.parentElement) {
-    return element.parentElement;
-  }
-  const root = element.getRootNode();
-  return root instanceof ShadowRoot ? root.host : null;
+  return clip;
 }
 
 function clipsOverflow(value: string): boolean {
   return value === "auto" || value === "scroll" || value === "hidden" || value === "clip";
-}
-
-function hasPositiveArea(left: number, right: number, top: number, bottom: number): boolean {
-  return right > left && bottom > top;
 }
 
 export const createSourceFingerprint = fingerprint;

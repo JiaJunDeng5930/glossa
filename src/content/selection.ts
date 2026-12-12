@@ -4,7 +4,7 @@ import type { TokenCandidate } from "../shared/types";
 import { createSentenceContextResolver } from "./context";
 import { createSourceFingerprint, type ScannedToken } from "./scanner";
 import { occurrencesFor } from "./occurrence";
-import { WORD_PATTERN, isReadableText } from "./readability";
+import { WORD_PATTERN, isEditing, isReadableText } from "./readability";
 
 export interface WordSelection {
   token: TokenCandidate;
@@ -51,7 +51,7 @@ export function createSelectionController(options: SelectionControllerOptions): 
 
   // A held shortcut owns pointer input; any second key exits the hold so page and extension chords resolve normally.
   const onKeyDown = (event: KeyboardEvent) => {
-    if (matchesShortcut(event, shortcutKey)) {
+    if (!event.isComposing && matchesShortcut(event, shortcutKey) && !isEditing(event)) {
       setActive(true);
       consumeEvent(event);
       return;
@@ -74,8 +74,9 @@ export function createSelectionController(options: SelectionControllerOptions): 
     if (!active) {
       return;
     }
-    const element = event.target instanceof Element ? event.target : null;
-    if (isGlossControl(element)) {
+    const path = event.composedPath();
+    const element = path.find((target): target is Element => target instanceof Element);
+    if (isEditing(event) || path.some(target => target instanceof Element && isGlossControl(target))) {
       return;
     }
     consumeEvent(event);
@@ -96,10 +97,8 @@ export function createSelectionController(options: SelectionControllerOptions): 
     if (!active) {
       return;
     }
-    const element = event.target instanceof Element ? event.target : null;
-    if (isGlossControl(element)) {
-      return;
-    }
+    const path = event.composedPath();
+    if (isEditing(event) || path.some(target => target instanceof Element && isGlossControl(target))) return;
     consumeEvent(event);
   };
   const onPageScroll = (event: Event) => {
@@ -247,19 +246,23 @@ function selectionFromRenderedToken(previous: ScannedToken): WordSelection | und
 
 function textPointFromClick(element: Element, event: MouseEvent): { node: Text; offset: number } | undefined {
   const doc = element.ownerDocument;
-  const fromPoint = textPointFromCoordinates(doc, event.clientX, event.clientY);
+  const fromPoint = textPointFromCoordinates(doc, event.clientX, event.clientY, element);
   if (!fromPoint?.node || !element.contains(fromPoint.node)) {
     return undefined;
   }
   return fromPoint;
 }
 
-function textPointFromCoordinates(doc: Document, x: number, y: number): { node: Text; offset: number } | undefined {
+function textPointFromCoordinates(doc: Document, x: number, y: number, element: Element): { node: Text; offset: number } | undefined {
   const caretDoc = doc as Document & {
     caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
     caretRangeFromPoint?: (x: number, y: number) => Range | null;
   };
-  const position = caretDoc.caretPositionFromPoint?.(x, y);
+  const shadowRoots: ShadowRoot[] = [];
+  for (let root = element.getRootNode(); root instanceof ShadowRoot; root = root.host.getRootNode()) {
+    shadowRoots.push(root);
+  }
+  const position = caretDoc.caretPositionFromPoint?.(x, y, { shadowRoots });
   if (position?.offsetNode.nodeType === Node.TEXT_NODE) {
     return { node: position.offsetNode as Text, offset: position.offset };
   }

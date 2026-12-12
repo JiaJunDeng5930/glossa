@@ -7,7 +7,7 @@ export function vocabularyKey(lang: string, lemma: string): string {
 }
 
 export function normalizeLemma(value: string): string {
-  return value.trim().toLocaleLowerCase("en-US");
+  return value.trim().replaceAll("’", "'").toLowerCase();
 }
 
 export function createCandidateRecord(

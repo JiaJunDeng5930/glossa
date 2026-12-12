@@ -1,5 +1,5 @@
 import { occurrencesFor } from './occurrence';
-import { isReadableElement, yieldToPage, type ReadingPolicy } from './readability';
+import { isReadableElement, maskAddresses, yieldToPage, type ReadingPolicy } from './readability';
 const SENTENCE_RE = /[^.!?\n]+[.!?]?/g;
 const BOUNDARIES = 'p,li,blockquote,dd,dt,figcaption,td,th,h1,h2,h3,h4,h5,h6,main,section,article,aside,nav,header,footer,address,div';
 interface ContextSnapshot { text: string; segments: WeakMap<Text, number>; sentences: Array<{ start: number; end: number }> }
@@ -19,7 +19,7 @@ function* snapshotSteps(boundary: Node, snapshot: ContextSnapshot, policy: Readi
     const node = stack.pop()!;
     if (node.nextSibling) stack.push(node.nextSibling);
     if (node instanceof Element && !isReadableElement(node, true, policy)) { if (!occurrencesFor(node.ownerDocument).findFromNode(node)) snapshot.text += ' '; yield; continue; }
-    if (node instanceof Text) { snapshot.segments.set(node, snapshot.text.length); snapshot.text += node.data; }
+    if (node instanceof Text) { snapshot.segments.set(node, snapshot.text.length); snapshot.text += policy === "automatic" ? maskAddresses(node.data) : node.data; }
     else if (node instanceof Element && node.tagName === 'BR') snapshot.text += '\n';
     else if (node.firstChild) stack.push(node.firstChild);
     yield;
