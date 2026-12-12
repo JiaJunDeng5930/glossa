@@ -185,13 +185,13 @@ export function createGlossOverlay(
       pendingExpansionChecks.clear();
       // Keep layout reads out of synchronous rendering, which runs inside incremental page discovery.
       const viewportLimit = (doc.defaultView?.innerWidth ?? Infinity) * .4;
-      const layout = records.map(({ label, width, wrapper, gloss, feedback, chosenDefinition }) => {
+      const layout = records.map(({ label, width, box, gloss, feedback, chosenDefinition }) => {
         if (gloss.status !== "ready" || feedback.status === "card-pending") return { expandable: false };
         const first = gloss.definitions?.[0];
         // Measure the unabridged pair independently of the visible version.
         // Otherwise hiding the second meaning would trigger an endless resize.
         const pair = !chosenDefinition && first && gloss.display.startsWith(first + "、");
-        const compact = pair && width.scrollWidth > Math.min(wrapper.clientWidth, viewportLimit);
+        const compact = pair && width.scrollWidth > Math.min(box.clientWidth, viewportLimit);
         const full = width.dataset.glossaVisual!;
         const meaning = compact ? first : chosenDefinition ?? gloss.display;
         const prefix = full.slice(0, -(chosenDefinition ?? gloss.display).length);
@@ -230,7 +230,7 @@ export function createGlossOverlay(
   const labelResizeObserver = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(entries => {
     for (const entry of entries) {
       const target = (entry.target as HTMLElement).dataset;
-      const record = rendered.get(target.glossaTokenLabel ?? target.glossaToken ?? "");
+      const record = rendered.get(target.glossaTokenLabel ?? target.glossaToken ?? target.glossaBox ?? "");
       if (record) scheduleGlossExpansion(record);
     }
   });
@@ -277,7 +277,7 @@ export function createGlossOverlay(
       pendingExpansionChecks.delete(record);
       navigation.remove(record.label);
       labelResizeObserver?.unobserve(record.label);
-      labelResizeObserver?.unobserve(record.wrapper);
+      labelResizeObserver?.unobserve(record.box);
       globalThis.clearTimeout(record.successTimer);
       rendered.delete(id);
       registry.unwrap(id);
@@ -299,7 +299,7 @@ export function createGlossOverlay(
     }
     const root = location.node.getRootNode();
     if (root instanceof Document || root instanceof ShadowRoot) { registry.observe(root); registry.mutate(() => installStyle(root)); }
-    const { wrapper, surface, label, width } = createInlineWord(doc, token.id, token.surface, appearance);
+    const { wrapper, box, surface, label, width } = createInlineWord(doc, token.id, token.surface, appearance, token);
     const link = location.node.parentElement?.closest("a");
     if (link) {
       wrapper.dataset.glossaInLink = "1";
@@ -310,8 +310,8 @@ export function createGlossOverlay(
         surface.style.setProperty("--glossa-link-offset", linkStyle.textUnderlineOffset);
       }
     }
-    if (!registry.wrap(token, { wrapper, surface })) return undefined;
-    const record: RenderedOccurrence = { token, wrapper, surface, label, width, gloss: { status: "none" }, feedback: { status: "none" } };
+    if (!registry.wrap(token, { wrapper, box, surface })) return undefined;
+    const record: RenderedOccurrence = { token, wrapper, box, surface, label, width, gloss: { status: "none" }, feedback: { status: "none" } };
     // The annotation is a separate activation target; source clicks retain the host link action.
     label.addEventListener("focus", () => navigation.focus(label));
     label.addEventListener("click", event => {
@@ -327,7 +327,7 @@ export function createGlossOverlay(
     });
     rendered.set(token.id, record);
     labelResizeObserver?.observe(label);
-    labelResizeObserver?.observe(wrapper);
+    labelResizeObserver?.observe(box);
     return record;
   }
   function commit(record: RenderedOccurrence, gloss: GlossState, feedback: FeedbackState): RenderSummary {
@@ -346,7 +346,7 @@ export function createGlossOverlay(
       pendingExpansionChecks.delete(record);
       navigation.remove(record.label);
       labelResizeObserver?.unobserve(record.label);
-      labelResizeObserver?.unobserve(record.wrapper);
+      labelResizeObserver?.unobserve(record.box);
       registry.unwrap(record.token.id); rendered.delete(record.token.id); return { result: "hidden" };
     }
     const kind = feedback.status !== "card-pending" && gloss.status === "ready" ? "gloss" : "feedback";

@@ -2,13 +2,17 @@ import { DEFAULT_SETTINGS, type AppearanceSettings } from "../shared/types";
 
 export interface InlineWord {
   wrapper: HTMLElement;
+  box: HTMLElement;
   label: HTMLElement;
   width: HTMLElement;
   surface: HTMLElement;
 }
 
 // Page text is moved by the occurrence registry. Examples supply their own source text.
-export function createInlineWord(doc: Document, id: string, text: string, appearance: AppearanceSettings): InlineWord {
+export function createInlineWord(
+  doc: Document, id: string, text: string, appearance: AppearanceSettings,
+  context?: { sentenceText: string; startOffset: number; endOffset: number }
+): InlineWord {
   const wrapper = doc.createElement("glossa-word");
   wrapper.dataset.glossaToken = id;
   wrapper.dataset.glossaOwned = "1";
@@ -26,8 +30,18 @@ export function createInlineWord(doc: Document, id: string, text: string, appear
   width.dataset.glossaTokenWidth = id;
   surface.dataset.glossaTokenSurface = id;
   for (const node of [label, width, surface]) { node.dataset.glossaOwned = "1"; node.setAttribute("translate", "no"); }
-  wrapper.append(width, label, surface);
-  return { wrapper, label, width, surface };
+  // Ordinary spaces already separate a word. Keep its single box on the
+  // common path. The sentence also sees punctuation across a link or emphasis.
+  const adjacent = context && (context.sentenceText[context.startOffset - 1] ?? "") + (context.sentenceText[context.endOffset] ?? "");
+  const box = adjacent === undefined || /[^ \t\r\n\f]/.test(adjacent) ? doc.createElement("glossa-box") : wrapper;
+  if (box !== wrapper) {
+    wrapper.dataset.glossaFlow = "1";
+    box.dataset.glossaOwned = "1";
+    box.dataset.glossaBox = id;
+    wrapper.append(box);
+  }
+  box.append(width, label, surface);
+  return { wrapper, box, label, width, surface };
 }
 
 export function showInlineLabel(word: InlineWord, display: string): void {

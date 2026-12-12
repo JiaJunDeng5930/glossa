@@ -25,7 +25,7 @@ interface Source {
   guard?: Text;
 }
 interface Slice { source: Source; start: number; end: number }
-export interface SourceHandles { wrapper: HTMLElement; surface: HTMLElement }
+export interface SourceHandles { wrapper: HTMLElement; box: HTMLElement; surface: HTMLElement }
 const registries = new WeakMap<Document, OccurrenceRegistry>();
 
 /** One registry owns occurrence identity and every source segment created by wrapping. */
@@ -268,7 +268,7 @@ export class OccurrenceRegistry {
   sourceScaffold(element: Element): boolean {
     const token = this.findFromNode(element);
     const handles = token && this.handles.get(token.id);
-    return !!handles && (element === handles.wrapper || element === handles.surface || handles.surface.contains(element));
+    return !!handles && (element === handles.wrapper || element === handles.box || handles.surface.contains(element));
   }
   currentSource(id: string): string | undefined {
     const handles = this.handles.get(id);

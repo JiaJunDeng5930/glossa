@@ -346,3 +346,71 @@ test("honors slot visibility when an article moves between a visible column and 
   });
   await expect(page.locator("[data-glossa-surface=glacier]")).toBeVisible();
 });
+
+test("keeps native line breaks at punctuation, including across inline links", async ({ openReader }) => {
+  const fragments = [
+    "crane?", "glacier,", "lighthouse...", "harbor!", "archive:", "coral;", "‘frost’", "“canyon!”",
+    "(orchid)", "[comet]", '"nebula,"', '<a href="#end">quasar</a>!', "“<em>beacon</em>.”",
+    "sailor–it", "telescope—it", "the—volcano", "penguin/it", "「lantern」", "glimmer?!", "tunnel&nbsp;it"
+  ];
+  const page = await openReader(
+    '<style>article { font: 20px/2 monospace } p { margin: 0 }</style><article>' +
+    fragments.map(fragment => "<p>Can they see the " + fragment + " by the sea?</p>").join("") + "</article>",
+    { height: 1400 }
+  );
+  const article = page.locator("article");
+  const text = await article.textContent();
+  const breaks = () => article.evaluate(root => {
+    // Compare source characters by line for the same browser and font.
+    // Half a character of clearance avoids fractional glyph rounding.
+    const paragraphs = Array.from(root.querySelectorAll("p"), p => {
+      const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+      const points: Range[] = [];
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const value = node.nodeValue!;
+        for (let i = 0; i < value.length; i++) {
+          if (/\s/.test(value[i]!)) continue;
+          const range = document.createRange();
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          points.push(range);
+        }
+      }
+      return points;
+    });
+    const columns: number[][][] = [];
+    for (let width = 14.5; width < 36; width++) {
+      root.style.width = width + "ch";
+      columns.push(paragraphs.map(points => {
+        const starts: number[] = [];
+        let top = 0;
+        points.forEach((range, i) => {
+          const y = range.getBoundingClientRect().top;
+          if (i && y > top + 10) starts.push(i);
+          top = y;
+        });
+        return starts;
+      }));
+    }
+    root.style.removeProperty("width");
+    return columns;
+  });
+  const expected = await breaks();
+  await page.keyboard.press("Alt+g");
+  await expect(article.locator("glossa-word[data-glossa-status=ready]")).toHaveCount(fragments.length);
+  expect(await breaks()).toEqual(expected);
+  expect(await article.textContent()).toBe(text);
+  expect(await article.evaluate(root => {
+    const range = document.createRange();
+    range.selectNodeContents(root);
+    const selection = getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const result = selection.toString();
+    selection.removeAllRanges();
+    return result.replace(/\n/g, "");
+  })).toBe(text);
+  expect(await article.locator("a").ariaSnapshot()).not.toMatch(/text: a |a quasar|quasar a/);
+  await article.locator("a glossa-source").click();
+  expect(new URL(page.url()).hash).toBe("#end");
+});
