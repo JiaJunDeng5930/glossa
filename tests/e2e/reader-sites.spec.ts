@@ -85,6 +85,31 @@ test("offline phrases follow their own occurrence across inline markup, includin
   }
 });
 
+test("keeps short Chinese labels in the line and complete dictionary details on demand", async ({ openReader }) => {
+  const page = await openReader(`<article><p>The browser opens Wikipedia in a second tab. Check the server port for the app.</p></article>`, { width: 390 });
+  await page.keyboard.press("Alt+g");
+  const entry = (word: string) => page.locator('[data-glossa-surface="' + word + '"]');
+  const dialog = page.getByRole("dialog");
+  for (const [word, display, choice] of [
+    ["browser", "浏览器", /^吃嫩叶的动物$/],
+    ["Wikipedia", "维基百科", /维基百科（一个基于wiki/],
+    ["port", "端口", /^\[计\] 端口$/]
+  ] as const) {
+    const label = entry(word).getByRole("button");
+    await expect(label).toHaveAttribute("data-glossa-visual", display);
+    await label.click();
+    await expect(dialog.getByRole("button", { name: choice })).toHaveCount(1);
+    if (word === "port") {
+      await dialog.getByRole("button", { name: choice }).click();
+      await expect(label).toHaveAttribute("data-glossa-visual", "端口");
+      await label.click();
+      await expect(dialog.getByRole("button", { name: choice })).toHaveAttribute("aria-pressed", "true");
+    }
+    await page.keyboard.press("Escape");
+    await expect(label).toBeFocused();
+  }
+});
+
 test("follows a retained Text handle through framework writes and removal, including an unrelated sibling", async ({ openReader }) => {
   const page = await openReader("<article><p>The lighthouse is at the harbor.</p></article>");
   const paragraph = page.locator("p");

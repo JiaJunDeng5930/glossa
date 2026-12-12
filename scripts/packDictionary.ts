@@ -42,11 +42,14 @@ function familiarBase(word: string, [translations, bases]: DictionaryEntry): str
     || (base.endsWith("ie") && word === base.slice(0, -2) + "ying")) return base;
 }
 
-// Expand only closed sets of auxiliaries. A final ’s on an unfamiliar name
-// or a word like "can't" without its known components is not a frequency cue.
-function addContractions(words: Set<string>): void {
+// Lexicon entries such as "does" also occur as independent nouns. The
+// high-frequency auxiliaries need their own closed set of finite forms.
+function addAuxiliaries(words: Set<string>): void {
+  if (words.has("be")) for (const form of ["am", "is", "are", "was", "were", "been"]) words.add(form);
+  if (words.has("do")) for (const form of ["does", "did"]) words.add(form);
+  if (words.has("have")) for (const form of ["has", "had"]) words.add(form);
   const subjects = {
-    m: ["be", "i"],
+    m: ["am", "i"],
     re: ["are", "you", "we", "they"],
     s: ["is", "he", "she", "it", "that", "what", "who", "how", "here", "where", "there", "when", "why"],
     ve: ["have", "i", "you", "we", "they", "should", "would", "could", "might", "must"],
@@ -60,8 +63,7 @@ function addContractions(words: Set<string>): void {
   if (words.has("let") && words.has("us")) words.add("let's");
   if (!words.has("not")) return;
   for (const verb of ["do", "does", "did", "can", "could", "will", "would", "should", "must", "is", "are", "was", "were", "have", "has", "had", "need"]) {
-    // "does" by itself can also be the plural of "doe".
-    if (words.has(verb) || (verb === "does" && words.has("do"))) {
+    if (words.has(verb)) {
       words.add(verb === "can" ? "can't" : verb === "will" ? "won't" : verb + "n't");
     }
   }
@@ -83,7 +85,7 @@ export function compileReadingLists(
   for (const [file, preset] of lists) {
     const words = new Set(preset);
     for (const base of preset) for (const word of forms.get(base) ?? []) words.add(word);
-    addContractions(words);
+    addAuxiliaries(words);
     output.set("reading-" + file, [...words].sort().join("\n") + "\n");
   }
   return output;

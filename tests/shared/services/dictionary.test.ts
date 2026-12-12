@@ -53,6 +53,9 @@ describe("ECDICT dictionary", () => {
       const compiled = new Set(readingLists.get(basename(file))!.trim().split("\n"));
       expect(original.filter(word => !compiled.has(word))).toEqual([]);
       expect(compiled.size).toBeGreaterThan(original.length);
+      for (const word of ["am", "is", "are", "does", "has", "don't", "they're", "it's"]) {
+        expect(compiled.has(word), id + " " + word).toBe(true);
+      }
     }
     const words = new Set(readingLists.get("reading-junior-high.txt")!.trim().split("\n"));
     for (const form of ["see", "sees", "years", "seconds", "carries", "climbed", "catches", "went", "don't", "doesn't", "it's", "let's", "they're", "can't", "won't", "i've", "i'm"]) {
@@ -102,6 +105,39 @@ describe("ECDICT dictionary", () => {
     expect(card.front.indexOf("<b>")).toBe(startOffset);
     if (surface === "wipes") expect(label.definitions).toContain("抹布");
     if (surface === "sees") expect(label.definitions?.some(value => value.includes("企业应用"))).toBe(true);
+  });
+
+  it.each([
+    ["The browser opens a second tab.", "browser", "浏览器"],
+    ["Deer are browsers and eat young leaves.", "browsers", "食叶动物"],
+    ["The server returned the JSON response.", "server", "服务器"],
+    ["The server won the tennis match.", "server", "发球员"],
+    ["Use a browser window for the web app.", "window", "窗口"],
+    ["He opened the window to let the breeze in.", "window", "窗户"],
+    ["The browser renders an HTML element.", "renders", "渲染"],
+    ["An HTML element has several properties.", "properties", "属性"],
+    ["The user clicks the button to upload a file.", "clicks", "点击"],
+    ["A bank account earns interest.", "interest", "利息"],
+    ["Her interest in music grew.", "interest", "兴趣"],
+    ["The central bank raised interest rates.", "rates", "利率"],
+    ["A steep fall in financial markets continued.", "fall", "下降"],
+    ["The rocket landed safely near the coast.", "landed", "降落"],
+    ["The broken lenses were replaced.", "broken", "坏掉的"],
+    ["The guide studies the stars in the sky.", "stars", "星"]
+  ])("reads %s with a short local meaning and retains the other choices for %s", async (sentence, surface, expected) => {
+    const client = dictionary(assetFetch());
+    const startOffset = sentence.indexOf(surface);
+    const token = { ...lookupWord(surface), startOffset, endOffset: startOffset + surface.length, sentenceId: "s", id: "t" };
+    const entry = await client.lookup(token);
+    if (entry.kind !== "found") throw new Error("Missing " + surface);
+    const label = dictionaryLabel(entry.senses, { sentence, token });
+    expect(label.display.split("、")[0]).toBe(expected);
+    const card = await dictionaryCard(client, sentence, token, expected);
+    expect(card.back).toBe(expected);
+    if (surface === "browser") {
+      expect(label.definitions).toContain("吃嫩叶的动物");
+      expect(entry.senses.map(s => s.definition)).not.toContain(expected);
+    }
   });
 
   it("leaves ambiguous contexts alone and lets the reader override an automatic match", async () => {
