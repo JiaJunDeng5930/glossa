@@ -5,108 +5,73 @@ const MODIFIER_LABELS = {
   Meta: "Meta"
 } as const;
 
-const MODIFIER_KEYS = new Set(Object.keys(MODIFIER_LABELS));
+const modifiers = Object.values(MODIFIER_LABELS);
+type ShortcutEvent = Pick<KeyboardEvent, "key" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey"> & { code?: string };
 
-export function formatShortcutFromEvent(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey">): string {
-  const parts: string[] = [];
-  if (event.ctrlKey || event.key === "Control") {
-    parts.push("Ctrl");
-  }
-  if (event.altKey || event.key === "Alt") {
-    parts.push("Alt");
-  }
-  if (event.shiftKey || event.key === "Shift") {
-    parts.push("Shift");
-  }
-  if (event.metaKey || event.key === "Meta") {
-    parts.push("Meta");
-  }
-
-  const key = normalizeKey(event.key);
-  if (!MODIFIER_KEYS.has(event.key)) {
-    parts.push(key);
-  }
-
-  return Array.from(new Set(parts)).join("+");
+function modifierFor(key: string): string | undefined {
+  return Object.hasOwn(MODIFIER_LABELS, key) ? MODIFIER_LABELS[key as keyof typeof MODIFIER_LABELS] : undefined;
 }
 
-export function matchesShortcut(event: KeyboardEvent, shortcut: string): boolean {
-  const parsed = parseShortcut(shortcut);
-  if (!parsed) {
-    return false;
-  }
-  if (!parsed.key) {
-    return MODIFIER_LABELS[event.key as keyof typeof MODIFIER_LABELS] === parsed.modifierOnly;
-  }
-  if (event.ctrlKey !== parsed.ctrl || event.altKey !== parsed.alt || event.shiftKey !== parsed.shift || event.metaKey !== parsed.meta) {
-    return false;
-  }
-  return normalizeKey(event.key) === parsed.key;
+function held(event: ShortcutEvent): boolean[] {
+  return [
+    event.ctrlKey || event.key === "Control",
+    event.altKey || event.key === "Alt",
+    event.shiftKey || event.key === "Shift",
+    event.metaKey || event.key === "Meta"
+  ];
+}
+
+function normalizeKey(key: string): string {
+  if (key === " ") return "Space";
+  if (key === "+") return "Plus";
+  return key.length === 1 ? key.toUpperCase() : modifierFor(key) ?? key;
+}
+
+function shortcutKey(event: ShortcutEvent): string {
+  // Option+G on macOS reports “©”. Use the physical letter only when the
+  // layout produces no Latin letter, so e.g. AZERTY still follows its labels.
+  if (event.code && /^Key[A-Z]$/.test(event.code) && !/^[A-Za-z]$/.test(event.key)) return event.code.slice(3);
+  if (event.altKey && event.code && /^Digit[0-9]$/.test(event.code)) return event.code.slice(5);
+  return normalizeKey(event.key);
+}
+
+function parseShortcut(shortcut: string) {
+  const parts = shortcut.split("+").map(part => normalizeKey(part.trim())).filter(Boolean);
+  if (!parts.length) return undefined;
+  const keys = parts.filter(part => !modifiers.some(name => name === part));
+  if (keys.length > 1) return undefined;
+  return { held: modifiers.map(name => parts.includes(name)), key: keys[0] };
+}
+
+function format(held: boolean[], key: string | undefined): string {
+  const parts: string[] = modifiers.filter((_, index) => held[index]);
+  if (key) parts.push(key);
+  return parts.join("+");
+}
+
+export function formatShortcutFromEvent(event: ShortcutEvent): string {
+  return format(held(event), modifierFor(event.key) ? undefined : shortcutKey(event));
 }
 
 export function normalizeShortcut(shortcut: string): string | undefined {
   const parsed = parseShortcut(shortcut);
-  if (!parsed) {
-    return undefined;
-  }
-  const parts = [
-    ...(parsed.ctrl ? ["Ctrl"] : []),
-    ...(parsed.alt ? ["Alt"] : []),
-    ...(parsed.shift ? ["Shift"] : []),
-    ...(parsed.meta ? ["Meta"] : [])
-  ];
-  const terminal = parsed.key ?? parsed.modifierOnly;
-  if (terminal && !parts.includes(terminal)) {
-    parts.push(terminal);
-  }
-  return parts.join("+");
+  return parsed && format(parsed.held, parsed.key);
+}
+
+export function matchesShortcut(event: KeyboardEvent, shortcut: string): boolean {
+  if (event.isComposing || event.keyCode === 229 || event.key === "AltGraph"
+    || (event.ctrlKey && event.altKey && event.getModifierState("AltGraph"))) return false;
+  const parsed = parseShortcut(shortcut);
+  if (!parsed || !held(event).every((down, i) => down === parsed.held[i])) return false;
+  if (!parsed.key) return modifierFor(event.key) !== undefined;
+  // Also accept a literal character recorded by an earlier version.
+  return shortcutKey(event) === parsed.key || normalizeKey(event.key) === parsed.key;
 }
 
 export function isShortcutRelease(event: KeyboardEvent, shortcut: string): boolean {
   const parsed = parseShortcut(shortcut);
-  if (!parsed) {
-    return false;
-  }
+  if (!parsed) return false;
   const key = normalizeKey(event.key);
-  return key === parsed.key
-    || key === parsed.modifierOnly
-    || (key === "Ctrl" && parsed.ctrl)
-    || (key === "Alt" && parsed.alt)
-    || (key === "Shift" && parsed.shift)
-    || (key === "Meta" && parsed.meta);
-}
-
-function parseShortcut(shortcut: string): {
-  ctrl: boolean;
-  alt: boolean;
-  shift: boolean;
-  meta: boolean;
-  key?: string;
-  modifierOnly?: string;
-} | undefined {
-  const parts = shortcut.split("+").map((part) => part.trim()).filter(Boolean);
-  if (parts.length === 0) {
-    return undefined;
-  }
-  const modifiers = new Set(parts.filter((part) => ["Ctrl", "Alt", "Shift", "Meta"].includes(part)));
-  const key = parts.find((part) => !modifiers.has(part));
-  const modifierOnly = key ? undefined : parts.at(-1);
-  return {
-    ctrl: modifiers.has("Ctrl"),
-    alt: modifiers.has("Alt"),
-    shift: modifiers.has("Shift"),
-    meta: modifiers.has("Meta"),
-    ...(key ? { key } : {}),
-    ...(modifierOnly ? { modifierOnly } : {})
-  };
-}
-
-function normalizeKey(key: string): string {
-  if (key === " ") {
-    return "Space";
-  }
-  if (key.length === 1) {
-    return key.toUpperCase();
-  }
-  return MODIFIER_LABELS[key as keyof typeof MODIFIER_LABELS] ?? key;
+  return key === parsed.key || shortcutKey(event) === parsed.key
+    || modifiers.some((name, i) => name === key && parsed.held[i]);
 }

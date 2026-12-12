@@ -32,6 +32,25 @@ describe("background message handler", () => {
     });
   });
 
+  it("lets a child request a toggle but only the parent publish an absolute state", async () => {
+    const { storage } = createMemoryStorage();
+    const toggleTopFrameTranslation = vi.fn(async () => true);
+    const publishFrameState = vi.fn(async () => {});
+    const handler = createBackgroundMessageHandler({
+      storage, ai: { ankiCard: vi.fn() }, anki: { createNote: vi.fn() }, toggleTopFrameTranslation, publishFrameState
+    });
+    const toggle = createContentMessage("translation.state.toggle", {});
+    const publish = createContentMessage("translation.state.publish", { enabled: false });
+    expect(await handler(toggle, { tabId: 43, frameId: 7 })).toMatchObject({ payload: { enabled: true } });
+    expect(toggleTopFrameTranslation).toHaveBeenCalledWith(43);
+    expect(publishFrameState).toHaveBeenCalledWith(43, true);
+    expect(await handler(publish, { tabId: 43, frameId: 7 })).toMatchObject({ type: "error" });
+    expect(publishFrameState).toHaveBeenCalledTimes(1);
+    expect(await handler(publish, { tabId: 43, frameId: 0 })).toMatchObject({ payload: { enabled: false } });
+    expect(publishFrameState).toHaveBeenLastCalledWith(43, false);
+    expect(toggleTopFrameTranslation).toHaveBeenCalledTimes(1);
+  });
+
   it("marks clicked words as learning_active and creates an Anki note through the background", async () => {
     const { storage } = createMemoryStorage();
     await storage.settings.set({
