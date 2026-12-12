@@ -14,11 +14,12 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "wordlists:check": "node scripts/known-wordlists.mjs --check",
     "dictionary:check": "node scripts/ecdict.mjs --check",
+    "dictionary:check:dist": "node scripts/check-packaged-dictionary.mjs",
     "test": "vitest run",
     "test:state-model": "vitest run tests/state-model",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "verify": "npm run typecheck && npm run wordlists:check && npm run test && npm run build && npm run test:e2e",
+    "verify": "npm run typecheck && npm run wordlists:check && npm run test && npm run build && npm run dictionary:check:dist && npm run test:e2e",
     "prepare": "node scripts/install-hooks.mjs"
   },
   "devDependencies": {
