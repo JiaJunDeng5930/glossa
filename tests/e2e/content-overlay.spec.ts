@@ -757,6 +757,7 @@ test("content bundle renders inline glosses and captures shortcut word selection
   await expect(page.locator("main p")).toHaveText("Press the submit button to finish.");
   await page.keyboard.down("Alt");
   await expect(page.locator("#glossa-overlay")).toHaveAttribute("data-glossa-selecting", "true");
+  const before = await page.locator("#save").boundingBox();
   await clickWord(page, "#save", "Save");
   await page.keyboard.up("Alt");
   await expect(page.locator("#glossa-overlay")).not.toHaveAttribute("data-glossa-selecting", "true");
@@ -767,12 +768,11 @@ test("content bundle renders inline glosses and captures shortcut word selection
     expect.objectContaining({ type: "gloss.scan.chunk" }),
     expect.objectContaining({ type: "word.clicked" })
   ]));
-  await page.waitForFunction(() => {
-    return Array.from(document.querySelectorAll<HTMLElement>("[data-glossa-token]")).some((node) => {
-      return node.dataset.glossaFeedback === "card-success"
-        && node.querySelector("[data-glossa-token-label]")?.getAttribute("data-glossa-visual") === "✓";
-    });
-  });
+  await expect(page.locator("#glossa-overlay").getByRole("status")).toContainText(/Save.*已加入 Anki/);
+  expect(await page.locator("#save").boundingBox()).toEqual(before);
+  expect(await page.locator("#save").evaluate(button => button.innerHTML)).toBe("Save draft");
+  await page.locator("#save").click();
+  expect(await page.evaluate(() => Reflect.get(window, "buttonClicks"))).toBe(1);
 });
 
 test("content bundle ignores shortcut clicks in blank space resolved to a word end boundary", async ({ page }) => {
