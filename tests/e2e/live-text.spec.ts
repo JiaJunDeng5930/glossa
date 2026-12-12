@@ -149,3 +149,60 @@ test("shrinking a numeric panel reveals more lines of a paragraph already in vie
     await close();
   }
 });
+
+test("CSS-masked words stay out of page glosses, selection, source sentences and cards", async () => {
+  const { context, extensionOrigin, http, close } = await launchExtensionFixture({ targetWord: "crane" });
+  try {
+    const origin = await openExtensionOriginPage(context, extensionOrigin);
+    const settings = await sendExtensionMessage(origin, createOptionsMessage("settings.patch", { patch: {
+      translation: { mode: "llm" },
+      ai: { provider: "glossa-backend", endpoint: http.aiEndpoint },
+      anki: { endpoint: http.ankiEndpoint }
+    } }));
+    expect(settings).toMatchObject({ type: "settings.response" });
+
+    const page = await context.newPage();
+    await page.goto(http.pageUrl);
+    await expect(page.locator("#glossa-overlay")).toBeAttached();
+    await page.locator("main").evaluate(main => {
+      main.innerHTML = `
+        <style>.masked { -webkit-text-security: disc }</style>
+        <p>A <span class="masked"><i>lantern</i></span> crane can lift <span style="-webkit-text-security: square">ember</span> today.</p>
+        <p>A <masked-value>beacon</masked-value> glacier is by the sea.</p>
+        <p style="-webkit-text-security: circle">The lighthouse is here.</p>`;
+      main.querySelector("masked-value")!.attachShadow({ mode: "open" }).innerHTML =
+        '<slot style="-webkit-text-security: circle"></slot>';
+    });
+
+    await page.keyboard.press("Alt+g");
+    const word = page.locator('[data-glossa-surface="crane"]');
+    for (const name of ["crane", "glacier"]) {
+      await expect(page.locator('[data-glossa-surface="' + name + '"]')).toHaveAttribute("data-glossa-status", "ready");
+    }
+    const privateText = /lantern|ember|beacon|lighthouse/i;
+    expect(JSON.stringify(http.requests.glossRequests)).not.toMatch(privateText);
+    await expect(page.locator("glossa-word")).toHaveCount(2);
+
+    await page.keyboard.down("Alt");
+    try {
+      await page.locator(".masked i").click();
+      await page.locator("masked-value").click();
+      await word.locator("glossa-source").click();
+    } finally {
+      await page.keyboard.up("Alt");
+    }
+    await expect(word).toHaveAttribute("data-glossa-feedback", "card-success");
+    expect(http.requests.ankiCardRequests).toHaveLength(1);
+    expect(JSON.stringify(http.requests.ankiCardRequests)).toContain("crane");
+    expect(JSON.stringify(http.requests)).not.toMatch(privateText);
+
+    const mask = page.locator("main p span").first();
+    await mask.evaluate(element => element.classList.remove("masked"));
+    await expect(mask.locator("glossa-word")).toHaveAttribute("data-glossa-status", "ready");
+    await mask.evaluate(element => element.classList.add("masked"));
+    await expect(mask.locator("glossa-word")).toHaveCount(0);
+    await expect(mask).toHaveText("lantern");
+  } finally {
+    await close();
+  }
+});

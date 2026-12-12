@@ -97,6 +97,10 @@ export function isReadableElement(element: Element, includeSource = false, polic
   if (includeSource && occurrencesFor(element.ownerDocument).sourceScaffold(element)) return true;
   if (isPermanentExclusion(element) || element.matches(EXCLUDED) || (policy === "automatic" && isAuxiliary(element))) return false;
   const style = element.ownerDocument.defaultView?.getComputedStyle(element);
+  // Masked runs still contain the original characters in their Text nodes.
+  // Exclude them before either selecting a word or building its sentence.
+  const mask = style?.getPropertyValue("-webkit-text-security");
+  if (mask && mask !== "none") return false;
   // A clipped title may contain a link, emphasis or another inline wrapper.
   // Adding headroom anywhere under it would change the visible excerpt.
   if (style && policy === "automatic" && clipsLines(style)) return false;
