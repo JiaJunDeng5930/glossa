@@ -1,428 +1,164 @@
 <!doctype html>
 <html lang="zh-CN">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f2efe7" />
-    <meta
-      name="description"
-      content="Glossa 是一款 Chrome 英文阅读扩展，能根据句子在生词上方显示中文释义，也能把生词和例句加入 Anki。"
-    />
-    <link rel="icon" href="./favicon.svg" />
-    <link rel="stylesheet" href="./styles/global.css" />
-    <title>Glossa — 在英文网页上显示生词释义</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f1e9">
+    <meta name="description" content="Glossa 为英文网页里的生词标上中文。用内置词典离线阅读，也能按上下文选义，把生词连同原句加入 Anki。">
+    <title>Glossa · 给英文网页里的生词加上中文注释</title>
+    <link rel="icon" href="./favicon.svg">
+    <link rel="stylesheet" href="./styles/global.css">
+    <script src="./reading.js" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#main">跳到正文</a>
-
-    <header class="site-header" data-site-header>
+    <header class="site-header frame">
       <a class="brand" href="#main" aria-label="Glossa 首页">
-        <img src="./assets/logo.png" alt="Glossa" />
+        <img src="./assets/logo.png" width="640" height="360" alt="Glossa">
       </a>
-
       <nav class="site-nav" aria-label="主导航">
-        <a href="#story">阅读演示</a>
-        <a href="#details">功能与设置</a>
+        <a href="#story">试读</a>
+        <a href="#details">功能</a>
         <a href="#install">安装</a>
-        <a href="https://github.com/JiaJunDeng5930/glossa" target="_blank" rel="noreferrer">GitHub</a>
+        <a href="https://github.com/JiaJunDeng5930/glossa" target="_blank" rel="noreferrer" lang="en">GitHub<span aria-hidden="true"> ↗</span></a>
       </nav>
-
-      <a
-        class="header-download"
-        href="https://github.com/JiaJunDeng5930/glossa/releases/latest"
-        target="_blank"
-        rel="noreferrer"
-      >
-        下载扩展
-        <span aria-hidden="true">↗</span>
+      <a class="header-download" href="https://github.com/JiaJunDeng5930/glossa/releases/latest" target="_blank" rel="noreferrer">
+        下载扩展 <span aria-hidden="true">↓</span>
       </a>
     </header>
-
     <main id="main">
-      <section class="hero" aria-labelledby="hero-title">
-        <div class="hero-grid">
-          <div class="hero-copy">
-            <p class="eyebrow"><span>Chrome 英文阅读扩展</span></p>
-            <h1 id="hero-title">在英文网页上<br />显示生词的<br />中文释义。</h1>
-            <p class="hero-lede">
-              开启 Glossa 后，生词旁会显示中文释义，方便对照原文阅读。想复习的词也可以加入 Anki。
-            </p>
-            <div class="hero-actions">
-              <a
-                class="button button-primary"
-                href="https://github.com/JiaJunDeng5930/glossa/releases/latest"
-                target="_blank"
-                rel="noreferrer"
-              >
-                下载最新版
-                <span aria-hidden="true">↗</span>
-              </a>
-              <a class="button button-text" href="#story">查看演示 <span aria-hidden="true">↓</span></a>
-            </div>
-            <p class="hero-meta">开源扩展，使用前需要配置翻译服务。</p>
+      <div class="hero frame">
+        <section aria-labelledby="hero-title" class="intro">
+          <p class="kicker">Chrome 英文阅读扩展</p>
+          <h1 id="hero-title">读英文，<br>不用来回<span>查词</span>。</h1>
+          <p class="lead">Glossa 只在生词上方标注中文，熟词保留原样。按住 Alt 点击单词，就能连同原句一起加入 Anki。</p>
+          <div class="hero-actions">
+            <a class="button-primary" href="https://github.com/JiaJunDeng5930/glossa/releases/latest" target="_blank" rel="noreferrer">
+              下载 Glossa <span aria-hidden="true">↗</span>
+            </a>
+            <a class="text-link" href="#install">安装指南 <span aria-hidden="true">↓</span></a>
           </div>
+          <p class="byline">免费开源 <span>·</span> 内置 40 万词条 <span>·</span> 可离线使用</p>
+        </section>
 
-          <div class="hero-visual" aria-label="Glossa 网页释义效果预览">
-            <article class="browser-frame hero-browser">
-              <header class="browser-toolbar" aria-hidden="true">
-                <div class="traffic-lights"><i></i><i></i><i></i></div>
-                <div class="browser-tab">The shape of attention</div>
-                <div class="browser-status"><i></i> Glossa 已开启</div>
-              </header>
-              <div class="hero-article">
-                <div class="article-heading">
-                  <p>Field Notes · 08</p>
-                  <p>6 min read</p>
+        <article class="story paper" id="story" aria-labelledby="story-title" translate="no">
+          <div class="story-top">
+            <h2 lang="en" id="story-title">The Last Light</h2>
+            <div class="segmented" role="group" aria-label="试读方式" data-enhance>
+              <button type="button" data-view="plain" aria-pressed="false">原文</button>
+              <button type="button" data-view="gloss" aria-pressed="true">标注</button>
+            </div>
+          </div>
+          <img class="coast" width="1314" height="438" src="./assets/lighthouse.webp" fetchpriority="high" alt="落日映在海面上，帆船正驶向岬角的灯塔。">
+          <p lang="en" class="passage"><span>At <button class="word" disabled><ruby>dusk<rt lang="zh-CN">黄昏</rt></ruby></button>, a pale <button class="word" disabled><ruby>beam<rt lang="zh-CN">光束</rt></ruby></button> of light crosses the bay.</span>
+            <span>From the shore, we watch a <button class="word" disabled><ruby>sailboat<rt lang="zh-CN">帆船</rt></ruby></button> pass the <button class="word" disabled><ruby>lighthouse<rt lang="zh-CN">灯塔</rt></ruby></button> and slowly fade from view.</span></p>
+          <div class="reading-hint" data-enhance>
+            <span><span class="index-hand" aria-hidden="true">☞</span> <span id="sample-hint">点一个带下划线的词，预览复习卡片</span></span>
+            <span class="hint-shortcut" aria-hidden="true"><kbd>Alt</kbd> + <kbd>G</kbd> 切换</span>
+          </div>
+          <noscript>开启 JavaScript 可切换原文和标注，试做复习卡片。</noscript>
+        </article>
+      </div>
+
+      <section id="details" class="details" aria-labelledby="details-title">
+        <div class="frame">
+          <div class="section-heading">
+            <p class="kicker">阅读设置</p>
+            <h2 id="details-title">按你的习惯，给生词加注。</h2>
+          </div>
+          <div class="examples">
+            <article>
+              <div class="number">01</div>
+              <h3>跳过熟词</h3>
+              <p>选择和自己水平相近的词表。换一份词表试试，看哪些词还需要中文提示。</p>
+              <div class="example">
+                <p lang="en" class="level-text" aria-live="polite" translate="no">At <ruby data-known="cet4">dusk<rt lang="zh-CN">黄昏</rt></ruby>, a <ruby data-known="senior cet4">distant<rt lang="zh-CN">远处的</rt></ruby> <ruby>lighthouse<rt lang="zh-CN">灯塔</rt></ruby> came into view.</p>
+                <div class="segmented" role="group" aria-label="试换基础词表" data-enhance>
+                  <button type="button" data-level="junior" aria-pressed="true">初中</button>
+                  <button type="button" data-level="senior" aria-pressed="false">高中</button>
+                  <button type="button" data-level="cet4" aria-pressed="false">四级</button>
                 </div>
-                <h2>The shape<br />of attention</h2>
-                <p class="article-deck">What changes when a reader gives a sentence enough time?</p>
-                <div class="article-rule"></div>
-                <p class="article-body-copy">
-                  Deep reading begins when
-                  <span class="glossa-token hero-gloss" style="--gloss-delay: 700ms" data-glossa-token>
-                    <span class="glossa-label" data-glossa-token-label>注意力</span>
-                    <span class="glossa-surface" data-glossa-token-surface>attention</span>
-                  </span>
-                  settles. A patient reader notices the
-                  <span class="glossa-token hero-gloss" style="--gloss-delay: 880ms" data-glossa-token>
-                    <span class="glossa-label" data-glossa-token-label>细微</span>
-                    <span class="glossa-surface" data-glossa-token-surface>subtle</span>
-                  </span>
-                  architecture of a sentence, follows an
-                  <span class="glossa-token hero-gloss" style="--gloss-delay: 1060ms" data-glossa-token>
-                    <span class="glossa-label" data-glossa-token-label>陌生的</span>
-                    <span class="glossa-surface" data-glossa-token-surface>unfamiliar</span>
-                  </span>
-                  idea, and keeps moving until the whole argument becomes
-                  <span class="glossa-token hero-gloss" style="--gloss-delay: 1240ms" data-glossa-token>
-                    <span class="glossa-label" data-glossa-token-label>清晰</span>
-                    <span class="glossa-surface" data-glossa-token-surface>clear</span>
-                  </span>.
-                </p>
-                <aside class="margin-note">
-                  <span>中文释义</span>
-                  <p>根据所在句子，<br />显示对应的词义。</p>
-                </aside>
               </div>
             </article>
-            <div class="hero-caption" aria-hidden="true">
-              <p>释义显示在<br />生词上方。</p>
-            </div>
-          </div>
-        </div>
-
-        <div class="hero-foot" aria-label="Glossa 主要功能">
-          <div><span>01</span><strong>中文释义</strong><p>根据单词所在的句子，显示对应的中文词义。</p></div>
-          <div><span>02</span><strong>跳过已掌握词汇</strong><p>根据所选词表和学习记录，过滤已经掌握的词。</p></div>
-          <div><span>03</span><strong>加入 Anki</strong><p>连接 Anki 后，按住 Alt 点击生词即可制卡。</p></div>
-          <div><span>04</span><strong>调整释义样式</strong><p>可以设置释义的颜色、字号、字体和透明度。</p></div>
-        </div>
-      </section>
-
-      <section class="story" id="story" data-story aria-labelledby="story-title">
-        <div class="story-stage">
-          <div class="story-shell">
-            <div class="story-copy">
-              <p class="eyebrow eyebrow-light"><span>使用演示</span></p>
-              <div class="story-chapters">
-                <article class="story-chapter story-chapter-one">
-                  <span class="chapter-number">01</span>
-                  <h2 id="story-title">打开英文网页，<br />开启翻译。</h2>
-                  <p>点击工具栏中的 Glossa 图标，开启当前页面的翻译。也可以在设置中添加快捷键。</p>
-                </article>
-                <article class="story-chapter story-chapter-two">
-                  <span class="chapter-number">02</span>
-                  <h2>在生词上方<br />查看中文释义。</h2>
-                  <p>Glossa 会根据句子选择词义，并跳过词表和学习记录中已掌握的词。</p>
-                </article>
-                <article class="story-chapter story-chapter-three">
-                  <span class="chapter-number">03</span>
-                  <h2>按住 Alt 点击，<br />加入 Anki。</h2>
-                  <p>连接 AnkiConnect 后，按住 Alt 点击生词，就能把例句和词义加入所选牌组。</p>
-                </article>
+            <article>
+              <div class="number">02</div>
+              <h3>根据语境选义</h3>
+              <p>内置词典可以离线查词。选择在线 AI 或 Jev，还能根据前后文区分同一个词的不同用法。</p>
+              <div class="example" translate="no">
+                <p lang="en">A boat by the river <ruby>bank<rt lang="zh-CN">河岸</rt></ruby>.</p>
+                <p lang="en">A loan from the <ruby>bank<rt lang="zh-CN">银行</rt></ruby>.</p>
+                <small>在线选义示例</small>
               </div>
-              <div class="story-progress" aria-hidden="true">
-                <span class="story-progress-line"><i></i></span>
-                <span class="story-status"><b data-story-step>01</b> / 03</span>
+            </article>
+            <article>
+              <div class="number">03</div>
+              <h3>用原句复习</h3>
+              <p>连接 Anki 后，按住 <kbd>Alt</kbd> 点击单词。使用本地词典时，卡片正面是原句，背面是词义。</p>
+              <div class="example">
+                <p lang="en" translate="no">At <strong>dusk</strong>, a pale beam of light crosses the bay.</p>
+                <button class="text-link" id="sample-card" type="button" data-enhance>预览卡片 <span aria-hidden="true">↗</span></button>
               </div>
-            </div>
-
-            <div class="story-visual">
-              <article class="browser-frame story-browser" aria-label="查看中文释义并加入 Anki 的演示">
-                <header class="browser-toolbar" aria-hidden="true">
-                  <div class="traffic-lights"><i></i><i></i><i></i></div>
-                  <div class="browser-address">essays.example / attention</div>
-                  <div class="browser-status"><i></i> Glossa</div>
-                </header>
-
-                <div class="story-article">
-                  <p class="story-article-kicker">示例文章</p>
-                  <h3>To read is to<br />remain with an idea.</h3>
-                  <p class="story-article-copy">
-                    A difficult paragraph often becomes clear when attention remains
-                    <span class="glossa-token story-gloss story-gloss-one" data-glossa-token>
-                      <span class="glossa-label" data-glossa-token-label>稳定</span>
-                      <span class="glossa-surface" data-glossa-token-surface>steady</span>
-                    </span>.
-                    The reader begins to notice the
-                    <span class="glossa-token story-gloss story-gloss-two" data-glossa-token>
-                      <span class="glossa-label" data-glossa-token-label>结构</span>
-                      <span class="glossa-surface" data-glossa-token-surface>structure</span>
-                    </span>
-                    beneath each claim, the
-                    <span class="glossa-token story-gloss story-gloss-three" data-glossa-token>
-                      <span class="glossa-label" data-glossa-token-label>细微差别</span>
-                      <span class="glossa-surface" data-glossa-token-surface>nuance</span>
-                    </span>
-                    inside a phrase, and the words that become
-                    <span class="glossa-token story-gloss story-gloss-four card-target" data-glossa-token>
-                      <span class="glossa-label" data-glossa-token-label>不可或缺</span>
-                      <span class="glossa-surface" data-glossa-token-surface>indispensable<img class="story-pointer" src="./assets/mouse-pointer.png" alt="" aria-hidden="true" /></span>
-                    </span>
-                    to the argument.
-                  </p>
-                  <p class="story-article-copy secondary-copy">
-                    Meaning accumulates quietly. One sentence prepares the next, and the page keeps its rhythm.
-                  </p>
-                  <div class="article-folio"><span>42</span><i></i><span>Glossa 阅读示例</span></div>
-                </div>
-
-                <div class="selection-hint" aria-hidden="true"><kbd>Alt</kbd><span>按住并点击生词</span></div>
-                <div class="story-dim" aria-hidden="true"></div>
-
-                <section class="anki-memory-card" aria-label="Anki 卡片预览">
-                  <header><span>Anki 新卡片</span><i>✓</i></header>
-                  <div class="memory-word">
-                    <span>正面</span>
-                    <p>Words that become <strong>indispensable</strong> to the argument.</p>
-                  </div>
-                  <div class="memory-meaning">
-                    <span>背面</span>
-                    <strong>不可或缺的</strong>
-                  </div>
-                  <footer><span>英语长文阅读</span><b>已加入</b></footer>
-                </section>
-              </article>
-
-            </div>
+            </article>
           </div>
         </div>
       </section>
 
-      <section class="details" id="details" aria-labelledby="details-title">
-        <div class="details-shell">
-          <div class="details-intro" data-reveal>
-            <p class="eyebrow"><span>功能与设置</span></p>
-            <h2 id="details-title">不再标注<br />已经掌握的词。</h2>
-            <p>
-              在设置中选择适合自己的词表，管理已掌握词汇。翻译方式、快捷键、释义样式和 Anki 连接也在这里设置。
-            </p>
-          </div>
-
-          <div class="details-grid">
-            <ol class="capability-list" aria-label="可设置的功能" data-reveal>
-              <li>
-                <span>01</span>
-                <div><strong>管理已掌握词汇</strong><p>可按词表过滤，也可手动标记。显示过释义的词会自动记入已掌握词汇；加入 Anki 的词在设定天数内继续显示释义。</p></div>
-              </li>
-              <li>
-                <span>02</span>
-                <div><strong>选择翻译方式</strong><p>可以使用普通 AI 翻译，也可以用 Jev 根据句子从本地词典中选择释义。</p></div>
-              </li>
-              <li>
-                <span>03</span>
-                <div><strong>调整释义样式</strong><p>修改颜色、字体、字号或透明度时，可以先在设置页查看效果。</p></div>
-              </li>
-              <li>
-                <span>04</span>
-                <div><strong>在本地保存记录</strong><p>设置、词汇学习记录和释义缓存保存在当前浏览器中。</p></div>
-              </li>
-            </ol>
-
-            <div class="settings-scene" data-reveal>
-              <div class="settings-window">
-                <img
-                  src="./assets/settings-preview.png"
-                  width="1440"
-                  height="1100"
-                  loading="lazy"
-                  decoding="async"
-                  alt="Glossa 设置页，可配置翻译方式、词汇过滤和释义样式"
-                />
-              </div>
-            </div>
-          </div>
+      <section class="installation frame" id="install" aria-labelledby="install-title">
+        <div>
+          <p class="kicker">安装指南</p>
+          <h2 id="install-title">开始读第一篇。</h2>
+          <p>使用桌面版 Chrome。安装后直接按 <kbd>Alt</kbd> + <kbd>G</kbd> 开启本地词典，无需 API 密钥。</p>
+          <a class="button-primary" href="https://github.com/JiaJunDeng5930/glossa/releases/latest" target="_blank" rel="noreferrer">下载最新版本 <span aria-hidden="true">↗</span></a>
         </div>
+        <ol class="steps">
+          <li><div><h3>下载并解压</h3><p>在 GitHub 发布页的 Assets 中下载 <code>glossa-extension-*.zip</code>，解压到一个可以长期保留的文件夹。</p></div></li>
+          <li><div><h3>打开扩展程序管理页</h3><p>将下面的地址粘贴到 Chrome 地址栏，按回车后打开右上角的「开发者模式」。</p>
+            <div class="address">
+              <code id="address">chrome://extensions/</code>
+              <button id="copy" type="button" data-enhance>复制地址</button>
+            </div>
+            <output id="copy-status" role="status"></output>
+          </div></li>
+          <li><div><h3>加载扩展，回到文章</h3><p>点击「加载已解压的扩展程序」，选择包含 <code>manifest.json</code> 的文件夹。刷新已打开的英文网页，点击 Glossa 图标，选择「翻译本页」。</p></div></li>
+        </ol>
       </section>
-
-      <section class="install" id="install" aria-labelledby="install-title">
-        <div class="install-mark" aria-hidden="true">文</div>
-        <div class="install-shell">
-          <div class="install-heading" data-reveal>
-            <p class="eyebrow eyebrow-light"><span>安装说明</span></p>
-            <h2 id="install-title">安装<br /> Glossa</h2>
-            <p>从 GitHub 下载扩展，按这三个步骤安装。首次使用时，选择翻译方式并测试连接；需要制卡时再配置 Anki。</p>
-            <a
-              class="button button-light"
-              href="https://github.com/JiaJunDeng5930/glossa/releases/latest"
-              target="_blank"
-              rel="noreferrer"
-            >
-              下载最新版 <span aria-hidden="true">↗</span>
-            </a>
-          </div>
-
-          <ol class="install-steps" data-reveal>
-            <li><span>01</span><div><strong>下载并解压</strong><p>从 GitHub 下载最新版扩展 ZIP，解压到之后不会移动或删除的文件夹。</p></div></li>
-            <li><span>02</span><div><strong>打开扩展管理页</strong><p>在 Chrome 地址栏输入 <code>chrome://extensions</code>，开启开发者模式。</p></div></li>
-            <li><span>03</span><div><strong>加载扩展</strong><p>点击“加载已解压的扩展程序”，选择刚才解压的文件夹。</p></div></li>
-          </ol>
+      <section class="faq frame" aria-labelledby="faq-title">
+        <h2 id="faq-title">常见问题</h2>
+        <div>
+          <details>
+            <summary>阅读内容会发给谁？</summary>
+            <p>本地词典在浏览器内查词。选择在线翻译时，包含生词的句子和目标位置会发给你配置的服务，Jev 还会收到词典候选。这里的试读只展示预先写好的示例。</p>
+          </details>
+          <details>
+            <summary>为什么有的词上方没有标注？</summary>
+            <p>Glossa 略过基础词表、已掌握的词和重复出现的单词。显示过释义的词会记入已掌握词汇，你可以在设置中移除它。离线模式也会略过词典未收录的词。</p>
+          </details>
+          <details>
+            <summary>是否所有页面都能用？</summary>
+            <p>适合有可选英文正文的网页。代码块、编辑框等区域会保留原样。浏览器内置页面不允许普通扩展注入，图片、视频和画布里的字也无法直接标注。</p>
+          </details>
+          <details>
+            <summary>制卡需要什么？</summary>
+            <p>在电脑上打开安装了 AnkiConnect 的 Anki，进入 Glossa 设置测试连接并选择牌组。只有主动制卡时才会向 AnkiConnect 提交卡片。两种在线翻译模式需要配置普通 AI 来生成卡片。</p>
+          </details>
         </div>
       </section>
     </main>
-
-    <footer class="site-footer">
-      <p><strong>Glossa</strong><span>英文网页生词释义扩展</span></p>
-      <div><span>© 2026 Glossa</span><a href="https://github.com/JiaJunDeng5930/glossa" target="_blank" rel="noreferrer">GitHub ↗</a></div>
+    <footer class="site-footer frame">
+      <span>Glossa</span>
+      <a href="https://github.com/JiaJunDeng5930/glossa" rel="noreferrer" target="_blank">GitHub ↗</a>
+      <a href="#main">回到顶部 ↑</a>
     </footer>
 
-    <script>
-      const story = document.querySelector("[data-story]");
-      const storyStep = document.querySelector("[data-story-step]");
-      const siteHeader = document.querySelector("[data-site-header]");
-      const desktopStory = window.matchMedia("(min-width: 1081px) and (min-height: 700px)");
-      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-      let storyInteractive = false;
-      let frameRequested = false;
-      let displayedStoryProgress = 0;
-
-      const clamp = (value, min = 0, max = 1) => Math.min(Math.max(value, min), max);
-      const segment = (value, start, end) => clamp((value - start) / (end - start));
-      const setStoryValue = (name, value) => story?.style.setProperty(name, String(value));
-
-      function setChapter(index, opacity, offsetY) {
-        setStoryValue(`--chapter-${index}`, opacity);
-        setStoryValue(`--chapter-${index}-y`, `${offsetY}px`);
-      }
-
-      function setStaticStory() {
-        storyInteractive = false;
-        displayedStoryProgress = 1;
-        story?.classList.remove("is-interactive");
-        story?.classList.toggle("is-reduced-motion", reducedMotion.matches);
-        for (const name of ["--gloss-1", "--gloss-2", "--gloss-3", "--gloss-4", "--alt", "--click", "--card", "--mask"]) {
-          setStoryValue(name, 1);
-        }
-        setStoryValue("--alt", 0);
-        setStoryValue("--click", 0);
-        setStoryValue("--mask", 0);
-        setStoryValue("--card-y", "0px");
-        setStoryValue("--card-scale", 1);
-        setStoryValue("--pointer-visible", 0);
-        setStoryValue("--pointer-x", "0px");
-        setStoryValue("--pointer-y", "0px");
-        storyStep && (storyStep.textContent = "03");
-      }
-
-      function syncStoryMode() {
-        const shouldAnimate = desktopStory.matches && !reducedMotion.matches;
-        if (!shouldAnimate) {
-          setStaticStory();
-          return;
-        }
-
-        storyInteractive = true;
-        story?.classList.remove("is-reduced-motion");
-        story?.classList.add("is-interactive");
-        const distance = story ? story.offsetHeight - window.innerHeight : 0;
-        displayedStoryProgress = story && distance > 0
-          ? clamp(-story.getBoundingClientRect().top / distance)
-          : 0;
-        renderPage();
-      }
-
-      function renderStory() {
-        if (!story || !storyInteractive) return;
-
-        const distance = story.offsetHeight - window.innerHeight;
-        const targetProgress = distance > 0 ? clamp(-story.getBoundingClientRect().top / distance) : 0;
-        const progressDelta = targetProgress - displayedStoryProgress;
-        displayedStoryProgress = Math.abs(progressDelta) < 0.001
-          ? targetProgress
-          : displayedStoryProgress + clamp(progressDelta * 0.18, -0.035, 0.035);
-        const progress = displayedStoryProgress;
-        const chapterOneExit = segment(progress, 0.1, 0.18);
-        const chapterTwoEnter = segment(progress, 0.19, 0.27);
-        const chapterTwoExit = segment(progress, 0.47, 0.55);
-        const chapterThreeEnter = segment(progress, 0.56, 0.64);
-        const chapterOne = 1 - chapterOneExit;
-        const chapterTwo = Math.min(chapterTwoEnter, 1 - chapterTwoExit);
-        const chapterThree = chapterThreeEnter;
-        const click = segment(progress, 0.68, 0.78);
-        const card = segment(progress, 0.81, 0.93);
-        const pointerVisible = Math.min(click, 1 - segment(progress, 0.79, 0.86));
-
-        setChapter(1, chapterOne, chapterOneExit * -20);
-        setChapter(2, chapterTwo, (1 - chapterTwoEnter) * 20 - chapterTwoExit * 20);
-        setChapter(3, chapterThree, (1 - chapterThreeEnter) * 20);
-        setStoryValue("--story-progress", progress);
-        setStoryValue("--gloss-1", segment(progress, 0.26, 0.32));
-        setStoryValue("--gloss-2", segment(progress, 0.32, 0.38));
-        setStoryValue("--gloss-3", segment(progress, 0.38, 0.44));
-        setStoryValue("--gloss-4", segment(progress, 0.44, 0.5));
-        setStoryValue("--alt", segment(progress, 0.64, 0.72));
-        setStoryValue("--click", click);
-        setStoryValue("--card", card);
-        setStoryValue("--mask", segment(progress, 0.82, 0.9));
-        setStoryValue("--card-y", `${(1 - card) * 24}px`);
-        setStoryValue("--card-scale", 0.96 + card * 0.04);
-        setStoryValue("--pointer-visible", pointerVisible);
-        setStoryValue("--pointer-x", `${(1 - click) * 34}px`);
-        setStoryValue("--pointer-y", `${(1 - click) * 28}px`);
-
-        if (storyStep) storyStep.textContent = progress < 0.19 ? "01" : progress < 0.56 ? "02" : "03";
-        return Math.abs(targetProgress - displayedStoryProgress) >= 0.001;
-      }
-
-      function renderPage() {
-        frameRequested = false;
-        siteHeader?.classList.toggle("is-scrolled", window.scrollY > 24);
-        const storyIsSettling = renderStory();
-        if (storyIsSettling) requestRender();
-      }
-
-      function requestRender() {
-        if (frameRequested) return;
-        frameRequested = true;
-        requestAnimationFrame(renderPage);
-      }
-
-      function animateReveals() {
-        if (reducedMotion.matches || !("IntersectionObserver" in window)) return;
-        const observer = new IntersectionObserver((entries) => {
-          for (const entry of entries) {
-            if (!entry.isIntersecting) continue;
-            entry.target.animate(
-              [
-                { opacity: 0.01, transform: "translateY(28px)" },
-                { opacity: 1, transform: "translateY(0)" },
-              ],
-              { duration: 760, easing: "cubic-bezier(.2,.72,.2,1)", fill: "both" },
-            );
-            observer.unobserve(entry.target);
-          }
-        }, { threshold: 0.18 });
-        document.querySelectorAll("[data-reveal]").forEach((element) => observer.observe(element));
-      }
-
-      window.addEventListener("scroll", requestRender, { passive: true });
-      window.addEventListener("resize", () => { syncStoryMode(); requestRender(); });
-      desktopStory.addEventListener("change", syncStoryMode);
-      reducedMotion.addEventListener("change", () => { syncStoryMode(); requestRender(); });
-
-      syncStoryMode();
-      animateReveals();
-      requestRender();
-    </script>
+    <dialog id="card" aria-labelledby="card-title">
+      <div class="card-top">
+        <h2 id="card-title">Anki 卡片预览</h2>
+        <form method="dialog"><button aria-label="关闭卡片">×</button></form>
+      </div>
+      <p id="front" lang="en" translate="no"></p>
+      <p id="answer" role="status" hidden></p>
+      <button type="button" id="reveal" class="button-primary" aria-controls="answer" aria-expanded="false">显示答案</button>
+      <p class="caption">仅供试读，不会写入你的 Anki。</p>
+    </dialog>
   </body>
 </html>
