@@ -1,15 +1,22 @@
 // @vitest-environment node
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
-import { gzipSync, gunzipSync } from "node:zlib";
-import { describe, expect, it, vi } from "vitest";
+import { basename, resolve } from "node:path";
+import { encodeTable } from "../../../scripts/packDictionary";
+import type { DictionaryEntry } from "../../../src/shared/services/dictionaryTable";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { EcdictDictionary, dictionaryIdentity } from "../../../src/shared/services/dictionary";
 
 const assetUrl = (path: string) => path;
 const lookupWord = (word: string) => ({ surface: word, lemma: word.toLowerCase() });
 
+let files: ReadonlyMap<string, Uint8Array<ArrayBuffer>>;
+
+beforeAll(async () => {
+  const { packEcdictAssets } = await import(resolve("scripts/ecdict.mjs"));
+  files = (await packEcdictAssets()).files;
+}, 120_000);
+
 function assetFetch() {
-  return vi.fn(async (url: string | URL | Request) => new Response(await readFile(resolve(String(url)))));
+  return vi.fn(async (url: string | URL | Request) => new Response(files.get(basename(String(url)))!));
 }
 
 function dictionary(fetchImpl: ReturnType<typeof assetFetch>): EcdictDictionary {
@@ -52,9 +59,8 @@ describe("ECDICT dictionary", () => {
   });
 
   it("preserves parenthetical commas and never silently caps large candidate sets", async () => {
-    const original = JSON.parse(gunzipSync(await readFile("assets/dictionaries/ecdict/b.json.gz")).toString()) as Record<string, [string[], string[]]>;
-    original.bank = [[`n. 带有（甲,乙）的词义,第二项;第三项\\n${Array.from({ length: 260 }, (_, index) => `候选${index}`).join("，")}`], []];
-    const fetchImpl = vi.fn(async () => new Response(gzipSync(JSON.stringify(original))));
+    const original: DictionaryEntry = [[`n. 带有（甲,乙）的词义,第二项;第三项\\n${Array.from({ length: 260 }, (_, index) => `候选${index}`).join("，")}`], []];
+    const fetchImpl = vi.fn(async () => new Response(encodeTable(new Map([["bank", original]]))));
     const result = await dictionary(fetchImpl).lookup(lookupWord("bank"));
     expect(result.kind).toBe("found");
     if (result.kind !== "found") throw new Error("Expected dictionary entry");
@@ -68,7 +74,18 @@ describe("ECDICT dictionary", () => {
     const client = dictionary(fetchImpl);
     expect(await client.lookup(lookupWord("glossanonexistentword"))).toEqual({ kind: "missing" });
     expect(await client.lookup(lookupWord("1+2"))).toEqual({ kind: "missing" });
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl.mock.calls.map(([url]) => basename(String(url)))).toEqual(["common.bin", "g.bin"]);
+  });
+
+  it("finds uncommon words in a shared initial file and retries just that file after failure", async () => {
+    const fetchImpl = assetFetch();
+    const client = dictionary(fetchImpl);
+    await client.lookup(lookupWord("bank"));
+    fetchImpl.mockImplementationOnce(async () => new Response("unavailable", { status: 503 }));
+    await expect(client.lookup(lookupWord("anisotropy"))).rejects.toMatchObject({ payload: { status: 503 } });
+    const results = await Promise.all(["anisotropy", "anisotropic"].map(word => client.lookup(lookupWord(word))));
+    expect(results.map(result => result.kind)).toEqual(["found", "found"]);
+    expect(fetchImpl.mock.calls.map(([url]) => basename(String(url)))).toEqual(["common.bin", "a.bin", "a.bin"]);
   });
 
   it("reports asset failures as diagnostics and retries the next lookup", async () => {
@@ -81,9 +98,14 @@ describe("ECDICT dictionary", () => {
   });
 
   it.each([
-    ["corrupt gzip", () => new Response("broken archive")],
-    ["invalid partition", () => new Response(gzipSync(JSON.stringify({ bank: "not an entry" })))],
-    ["unparseable JSON", () => new Response(gzipSync("{"))]
+    ["broken header", () => new Response("broken archive")],
+    ["truncated asset", () => new Response(files.get("common.bin")!.slice(0, -1))],
+    ["invalid entry", () => new Response(encodeTable(new Map([["bank", "invalid" as unknown as DictionaryEntry]])))],
+    ["unparseable JSON", () => {
+      const bytes = new Uint8Array(encodeTable(new Map([["bank", [["n. 银行"], []]]])));
+      bytes[bytes.length - 1] = 0;
+      return new Response(bytes);
+    }]
   ])("reports %s as a diagnostic instead of missing", async (_name, response) => {
     const fetchImpl = vi.fn(async () => (response as () => Response)());
     await expect(dictionary(fetchImpl).lookup(lookupWord("bank"))).rejects.toMatchObject({ payload: { reason: "invalid-response", service: "dictionary" } });
@@ -99,7 +121,7 @@ describe("ECDICT dictionary", () => {
     const second = client.lookup(lookupWord("bank"));
     controller.abort();
     await rejection;
-    release(new Response(await readFile("assets/dictionaries/ecdict/b.json.gz")));
+    release(new Response(files.get("common.bin")!));
     expect((await second).kind).toBe("found");
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect((await client.lookup(lookupWord("bank"))).kind).toBe("found");

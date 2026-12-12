@@ -12,7 +12,10 @@ export type GlossGenerationItem =
   | { requestItemId: string; error: ErrorPayload };
 
 export interface GlossGenerator {
-  glossFrame(input: GlossFrameBackendInput): Promise<{ items: GlossGenerationItem[] }>;
+  glossFrame(
+    input: GlossFrameBackendInput,
+    onLocalValue?: (id: string, value: Omit<GlossItem, "tokenId">) => void
+  ): Promise<{ items: GlossGenerationItem[] }>;
 }
 
 export function createGlossGenerator(deps: {
@@ -43,14 +46,15 @@ export function createGlossGenerator(deps: {
   }
 
   return {
-    async glossFrame(input) {
+    async glossFrame(input, onLocalValue) {
       if (input.settings.translation.mode === "llm") {
         return { items: await generateLlmFrame(input) };
       }
 
-      // A frame can contain many words; bound classification requests within the resolver's serial frame outlet.
       const offline = input.settings.translation.mode === "dictionary";
-      const classifyLimit = pLimit(offline ? 8 : 4);
+      // Online classification is bounded. Local words share the same asset
+      // reads, so a slow initial must not hold up a hit in the common table.
+      const classifyLimit = pLimit(offline ? Infinity : 4);
       const fallbackItems: GlossFrameItem[] = [];
       const results = await Promise.all(input.items.map((item) => classifyLimit(async (): Promise<GlossGenerationItem | undefined> => {
         let entry: Awaited<ReturnType<Dictionary["lookup"]>>;
@@ -81,9 +85,10 @@ export function createGlossGenerator(deps: {
         }
 
         if (offline) {
-          return { requestItemId: item.requestItemId, value: {
-            targetText: item.token.surface, ...dictionaryLabel(entry.senses)
-          } };
+          const value = { targetText: item.token.surface, ...dictionaryLabel(entry.senses) };
+          input.signal?.throwIfAborted();
+          onLocalValue?.(item.requestItemId, value);
+          return { requestItemId: item.requestItemId, value };
         }
         try {
           input.signal?.throwIfAborted();

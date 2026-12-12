@@ -60,22 +60,6 @@ const context = await esbuild.context({
   target: "chrome120",
   sourcemap: true,
   minify: !watch,
-  plugins: [{
-    name: "packaged-dictionary",
-    setup(build) {
-      // Named JSON imports let esbuild omit the range table everywhere
-      // except the worker. The full provenance and hashes ship with the data.
-      build.onLoad({ filter: /[/\\]dictionaryCatalog\.ts$/ }, () => ({
-        loader: "json",
-        contents: JSON.stringify({
-          id: dictionary.source.id,
-          version: dictionary.source.version,
-          partitions: Object.fromEntries(Object.entries(dictionary.partitions)
-            .map(([lower, { file, entries }]) => [lower, { file, entries }]))
-        })
-      }));
-    }
-  }],
   outdir: dist,
   logLevel: "info"
 });

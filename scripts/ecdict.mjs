@@ -1,3 +1,4 @@
+import { encodeTable } from "./packDictionary.ts";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -81,28 +82,37 @@ async function generateAssets() {
 }
 
 /**
- * Keep the checked-in dictionary reproducible by initial, but give the
- * extension smaller sorted ranges. Each key is an inclusive lower bound.
+ * Keep common words and their inflections in a single file. Rarer entries
+ * stay addressable by first letter. The choice of tier never filters a sense.
  */
 export async function packEcdictAssets() {
   const files = new Map();
   const partitions = {};
+  const frequent = new Set();
+  const lists = resolve(root, "assets/known-wordlists");
+  for (const file of await readdir(lists)) {
+    if (!file.endsWith(".txt")) continue;
+    for (const word of (await readFile(resolve(lists, file), "utf8")).split(/\s+/)) frequent.add(word.toLowerCase());
+  }
+  const common = new Map();
+  const add = (name, entries) => {
+    const file = name + ".bin";
+    const bytes = new Uint8Array(encodeTable(entries));
+    files.set(file, bytes);
+    partitions[name] = { file, entries: entries.size, bytes: bytes.length, sha256: sha256(bytes) };
+  };
   const source = await checkEcdictAssets((initial, content) => {
-    const words = Object.keys(content).sort();
-    const size = 768;
-    for (let start = 0; start < words.length; start += size) {
-      const keys = words.slice(start, start + size);
-      const lower = start === 0 ? initial : keys[0];
-      const file = `p${files.size}.json.gz`;
-      const data = Object.fromEntries(keys.map(word => [word, content[word]]));
-      const bytes = gzipSync(JSON.stringify(data), { level: 6 });
-      files.set(file, bytes);
-      partitions[lower] = { file, entries: keys.length, bytes: bytes.length, sha256: sha256(bytes) };
+    const tail = new Map();
+    for (const [word, entry] of Object.entries(content)) {
+      const match = frequent.has(word) || entry[1].some(base => frequent.has(base));
+      (match ? common : tail).set(word, entry);
     }
+    add(initial, tail);
   });
-  const manifest = { ...source, format: 2, partitions };
+  add("common", common);
+  const manifest = { ...source, format: 3, partitions };
   files.set("manifest.json", JSON.stringify(manifest));
-  return { source, partitions, files };
+  return { source, files };
 }
 
 export async function checkEcdictAssets(partitionReady) {
