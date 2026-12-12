@@ -3235,3 +3235,62 @@ test("sleeping pages do no mutation work and honor a shortcut edited during a lo
   await expect(page.locator("glossa-word")).toHaveCount(0);
   expect(await updateCounter()).toBe(0);
 });
+
+for (const scroller of ["page", "column"]) {
+  test(`toggling a long chapter preserves the word in view in the ${scroller} and yields to manual scrolling`, async ({ page }) => {
+    await page.setViewportSize({ width: 630, height: 630 });
+    const chapter = Array.from({ length: 150 }, (_, i) =>
+      "The quasar" + String.fromCharCode(97 + Math.floor(i / 26), 97 + i % 26) + " is high in the sky."
+    ).join(" ");
+    await installReadingPage(page, `<style>
+      body { margin: 0 auto; max-width: 340px; font: 18px/1.4 Georgia; }
+      section { ${scroller === "column" ? "margin-top:108px; height:360px; overflow:auto; overflow-anchor:none" : ""} }
+    </style><section>${chapter}</section>`);
+    const wrapper = page.locator("glossa-word");
+    const owner = page.locator(scroller === "page" ? "html" : "section");
+    await expect(wrapper.first()).toBeAttached();
+    const near = () => wrapper.evaluateAll(words => words.map(word => ({
+      key: word.getAttribute("data-glossa-surface")!,
+      y: word.querySelector("glossa-source")!.getBoundingClientRect().top
+    })).sort((a, b) => Math.abs(a.y - 210) - Math.abs(b.y - 210))[0]);
+    for (let step = 0; step < 4; step++) {
+      await owner.evaluate(el => el.scrollBy(0, el.clientHeight * .78));
+      await expect.poll(async () => Math.abs((await near())!.y - 210)).toBeLessThan(36);
+    }
+    const { key, y } = (await near())!;
+    await page.keyboard.press("Control+Shift+g");
+    await expect(wrapper).toHaveCount(0);
+    const closedY = await page.locator("section").evaluate((section, word) => {
+      const node = section.firstChild!;
+      const start = node.textContent!.indexOf(word);
+      const range = document.createRange();
+      range.setStart(node, start);
+      range.setEnd(node, start + word.length);
+      return range.getBoundingClientRect().top;
+    }, key);
+    expect(Math.abs(closedY - y)).toBeLessThan(25);
+    await page.keyboard.press("Control+Shift+g");
+    const anchor = page.locator(`[data-glossa-surface="${key}"] glossa-source`);
+    await expect(anchor).toBeAttached();
+    await expect.poll(async () => Math.abs((await anchor.boundingBox())!.y - y)).toBeLessThan(25);
+
+    await page.keyboard.press("Control+Shift+g");
+    await expect(wrapper).toHaveCount(0);
+    // Scroll after markup was inserted but before the next animation frame.
+    await owner.evaluate(el => {
+      const change = new MutationObserver(() => {
+        if (!el.querySelector("glossa-word")) return;
+        change.disconnect();
+        el.scrollTop = 450;
+      });
+      change.observe(el, { subtree: true, childList: true });
+    });
+    await page.keyboard.press("Control+Shift+g");
+    await expect(wrapper.first()).toBeAttached();
+    expect(await owner.evaluate(async el => {
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      return el.scrollTop;
+    })).toBe(450);
+  });
+}

@@ -701,6 +701,7 @@ async function boot(): Promise<void> {
       return;
     }
     translationEnabled = true;
+    overlay.keepReadingPosition();
     void scanAndRender(reason, { manualActivation: true }).catch(error => handleRuntimeError("content.scan", error));
   };
 
@@ -717,7 +718,7 @@ async function boot(): Promise<void> {
     }
     scanVersion += 1;
     closeAllGlossSessions();
-    overlay.clear({ preserveChoices: true });
+    overlay.clear({ preserveChoices: true, keepPosition: true });
     viewport?.reset();
     updateObservation();
     trace({
@@ -790,11 +791,12 @@ async function boot(): Promise<void> {
     }
     scanVersion += 1;
     closeAllGlossSessions();
-    overlay.clear();
+    overlay.clear({ keepPosition: true });
     updateObservation();
     if (knownWordListChanged) knownWords = undefined;
     invalidateVocabulary();
     if (translationEnabled) {
+      overlay.keepReadingPosition();
       const reason = knownWordListChanged ? "settings-known-word-list" : "settings-gloss-generation";
       await scanAndRender(reason);
     }

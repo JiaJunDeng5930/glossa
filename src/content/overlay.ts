@@ -8,6 +8,7 @@ import { DEFAULT_SETTINGS, type AppearanceSettings, type GlossTokenPayload } fro
 import GLOSSA_THEME from "../shared/theme.json";
 import { userMessageForError } from "../shared/userMessages";
 import type { ScannedToken } from "./scanner";
+import { captureReadingPosition } from "./readingPosition";
 import { occurrencesFor } from "./occurrence";
 import { validateTokenForRender } from "./range";
 import { glossRefreshKey } from "./scanner";
@@ -31,7 +32,8 @@ export interface GlossOverlay {
   setSelectionMode(active: boolean): void;
   setAppearance(appearance: AppearanceSettings): void;
   markStalePendingAsError(tokenIds: Iterable<string>, message: string): void;
-  clear(options?: { preserveChoices: boolean }): void;
+  keepReadingPosition(): void;
+  clear(options?: { preserveChoices?: boolean; keepPosition?: boolean }): void;
   pruneDisconnected(): number;
   ownsMutation(mutation: MutationRecord): boolean;
   refreshKeys(): Set<string>;
@@ -165,12 +167,16 @@ export function createGlossOverlay(
 
   let expandedGloss: { record: RenderedOccurrence; popover: OpenGloss } | undefined;
   const pendingExpansionChecks = new Set<RenderedOccurrence>();
+  let preserveUntil = 0;
+  let restorePosition: ReturnType<typeof captureReadingPosition>;
   let expansionCheckFrame: number | undefined;
   function scheduleGlossExpansion(record: RenderedOccurrence): void {
     pendingExpansionChecks.add(record);
     if (expansionCheckFrame !== undefined) return;
     expansionCheckFrame = doc.defaultView?.requestAnimationFrame(() => {
       expansionCheckFrame = undefined;
+      restorePosition?.(true);
+      restorePosition = undefined;
       const records = [...pendingExpansionChecks].filter(item => rendered.get(item.token.id) === item && item.label.isConnected);
       pendingExpansionChecks.clear();
       // Keep layout reads out of synchronous rendering, which runs inside incremental page discovery.
@@ -358,6 +364,7 @@ export function createGlossOverlay(
   }
   return {
     duplicateCard,
+    keepReadingPosition() { preserveUntil = performance.now() + 750; },
     get hasWords() { return rendered.size > 0 || notices.active; },
     applyTokenOutcome(token, outcome, version) {
       if (!token) return { result: "skipped", reason: "missing-token" };
@@ -366,8 +373,17 @@ export function createGlossOverlay(
       if (!registry.valid(token)) return { result: "skipped", reason: "changed-text" };
       const existing = rendered.get(token.id);
       if (!existing && outcome.status === "hidden") return { result: "hidden" };
+      // Sample immediately before the first insertion, never while waiting
+      // for the dictionary. Do not follow subsequent scrolling or late jobs.
+      if (!existing && preserveUntil > 0) {
+        if (performance.now() < preserveUntil) restorePosition = captureReadingPosition(doc);
+        preserveUntil = 0;
+      }
       const record = existing ?? ensure(token);
-      if (!record) return { result: "skipped", reason: "invisible-range" };
+      if (!record) {
+        if (expansionCheckFrame === undefined) restorePosition = undefined;
+        return { result: "skipped", reason: "invisible-range" };
+      }
       const result = commit(record, glossFor(outcome), record.feedback);
       return !existing && result.result === "updated" ? { result: "rendered" } : result;
     },
@@ -424,6 +440,9 @@ export function createGlossOverlay(
     setAppearance(next) { appearance = next; registry.mutate(() => { applyAppearance(host, next); for (const record of rendered.values()) { applyAppearance(record.wrapper, next); scheduleGlossExpansion(record); } }); },
     markStalePendingAsError(ids, message) { for (const id of ids) { const record = rendered.get(id); if (record?.gloss.status === "pending" && registry.valid(record.token)) commit(record, { status: "error", message }, record.feedback); } },
     clear(options) {
+      preserveUntil = 0;
+      restorePosition = undefined;
+      const restore = options?.keepPosition && rendered.size ? captureReadingPosition(doc) : undefined;
       if (!options?.preserveChoices) pausedChoices.clear();
       duplicateCard.cancel();
       notices.clear();
@@ -440,6 +459,7 @@ export function createGlossOverlay(
         registry.unwrap(id);
       }
       rendered.clear();
+      restore?.();
     },
     pruneDisconnected: prune,
     ownsMutation(record) { return registry.ownsMutation(record); },
