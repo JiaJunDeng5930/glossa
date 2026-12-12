@@ -1,5 +1,5 @@
 import { createDictionary, dictionaryIdentity, type Dictionary } from "../shared/services/dictionary";
-import { dictionaryCard } from "../shared/services/localDictionary";
+import { dictionaryCard, LOCAL_READING_VERSION } from "../shared/services/localDictionary";
 import { buildCardCacheKey } from "../core/cache";
 import { hashText } from "../shared/hash";
 import { createDiagnosticError, diagnosticPayloadFrom } from "../shared/errors";
@@ -183,7 +183,7 @@ async function handleWordClicked(
     lemma: payload.token.lemma,
     targetLang: GLOSS_TARGET_LANG,
     promptVersion: offline
-      ? `local-v1-${dictionaryIdentity.version}-${payload.token.startOffset}-${payload.token.endOffset}`
+      ? `${LOCAL_READING_VERSION}-${dictionaryIdentity.version}-${payload.token.startOffset}-${payload.token.endOffset}`
       : await promptCacheVersion(settings, settings.prompts.ankiCard),
     sentence: payload.sentence
   });

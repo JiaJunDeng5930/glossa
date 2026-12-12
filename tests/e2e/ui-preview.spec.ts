@@ -19,6 +19,15 @@ test("the developer preview exercises the built reader, popup, settings and guid
     await page.goto(base);
     const word = page.locator('article [data-glossa-surface="lighthouse"]').first();
     await expect(word).toHaveAttribute("data-glossa-status", "ready");
+    await page.locator("article p").nth(1).scrollIntoViewIfNeeded();
+    const wipes = page.locator('article [data-glossa-surface="wipes"]');
+    await expect(wipes).toHaveAttribute("data-glossa-display", "擦");
+    await wipes.getByRole("button").click();
+    await expect(page.getByRole("dialog", { name: /wipes/ })).toContainText("抹布");
+    await page.keyboard.press("Escape");
+    for (const surface of ["sees", "seconds", "catches", "carries"]) {
+      await expect(page.locator('article [data-glossa-surface="' + surface + '"]')).toHaveCount(0);
+    }
     await page.locator("#switch").click();
     await expect(word).toHaveCount(0);
     await page.keyboard.press("Alt+g");

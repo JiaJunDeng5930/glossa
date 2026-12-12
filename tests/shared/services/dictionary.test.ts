@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { encodeTable } from "../../../scripts/packDictionary";
 import { KNOWN_WORD_LISTS } from "../../../src/shared/knownWordLists";
+import { dictionaryCard, dictionaryLabel } from "../../../src/shared/services/localDictionary";
 import type { DictionaryEntry } from "../../../src/shared/services/dictionaryTable";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { EcdictDictionary, dictionaryIdentity } from "../../../src/shared/services/dictionary";
@@ -40,6 +41,29 @@ describe("ECDICT dictionary", () => {
       expect(words.has(form), form).toBe(true);
     }
     for (const word of ["lighthouse", "saw", "learned", "glides"]) expect(words.has(word), word).toBe(false);
+  });
+
+  it.each([
+    ["She saw the saw.", "saw", 4, "看见"],
+    ["She saw the saw.", "saw", 12, "锯子"],
+    ["The nurse wipes the bench.", "wipes", 10, "擦"],
+    ["He sees them across the street.", "sees", 3, "看见"],
+    ["After a few seconds the signal changed.", "seconds", 12, "秒"],
+    ["They passed through a shallow valley.", "shallow", 22, "浅的"],
+    ["The eagle glides over the trees.", "glides", 10, "滑动"],
+    ["The archive is empty.", "archive", 4, "档案馆"]
+  ] as const)("uses the selected occurrence in %s (%s at %d) for both the label and the card", async (sentence, surface, startOffset, expected) => {
+    const client = dictionary(assetFetch());
+    const token = { ...lookupWord(surface), startOffset, endOffset: startOffset + surface.length, sentenceId: "s", id: "t" };
+    const entry = await client.lookup(token);
+    if (entry.kind !== "found") throw new Error("Expected dictionary entry");
+    const label = dictionaryLabel(entry.senses, { sentence, token });
+    expect(label.display.startsWith(expected)).toBe(true);
+    const card = await dictionaryCard(client, sentence, token);
+    expect(card.back.split("；")[0]).toBe(expected);
+    expect(card.front.indexOf("<b>")).toBe(startOffset);
+    if (surface === "wipes") expect(label.definitions).toContain("抹布");
+    if (surface === "sees") expect(label.definitions?.some(value => value.includes("企业应用"))).toBe(true);
   });
 
   it("uses the versioned packaged dictionary and returns every bank sense with stable identity", async () => {

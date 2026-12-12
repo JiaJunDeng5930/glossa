@@ -6,6 +6,7 @@ export interface DictionarySense {
   id: string;
   definition: string;
   partOfSpeech?: string;
+  headword?: string;
 }
 
 export interface Dictionary {
@@ -58,7 +59,7 @@ export class EcdictDictionary implements Dictionary {
       const [translations, bases] = entry;
       for (const [translationIndex, translation] of translations.entries()) {
         for (const [senseIndex, sense] of splitDictionarySenses(translation).entries()) {
-          senses.push({ id: `${this.id}:${headword}:${translationIndex}:${senseIndex}`, ...sense });
+          senses.push({ headword, id: `${this.id}:${headword}:${translationIndex}:${senseIndex}`, ...sense });
         }
       }
       pending.push(...bases);
