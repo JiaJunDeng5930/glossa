@@ -39,7 +39,7 @@
             </a>
             <a class="text-link" href="#install">安装指南 <span aria-hidden="true">↓</span></a>
           </div>
-          <p class="byline">免费开源 <span>·</span> 内置 40 万词条 <span>·</span> 可离线使用</p>
+          <p class="byline">无需账号 <span>·</span> 内置 40 万词条 <span>·</span> 可离线使用</p>
         </section>
 
         <article class="story paper" id="story" tabindex="-1" aria-labelledby="story-title" translate="no">
@@ -84,7 +84,7 @@
             <article>
               <div class="number">02</div>
               <h3>按语境选词义</h3>
-              <p>本地词典让你自己选义。水边的 <i lang="en" translate="no">crane</i> 是一只鹤，还是一台起重机？</p>
+              <p>点开标注，就能为这句话选词义。水边的 <i lang="en" translate="no">crane</i> 是一只鹤，还是一台起重机？</p>
               <div class="example" translate="no">
                 <p lang="en" class="sense-text" aria-live="polite">A <ruby id="sense-word">crane<rt lang="zh-CN"><span>鹤</span></rt></ruby> stood by the water.</p>
                 <div class="segmented" role="group" aria-label="选择 crane 在这句话里的词义" data-enhance>
@@ -96,7 +96,7 @@
             <article>
               <div class="number">03</div>
               <h3>用原句复习</h3>
-              <p>连接 Anki 后，按住 <kbd data-modifier>Alt</kbd> 点击单词。卡片正面保留原句，背面只写你选的词义。</p>
+              <p>点开释义，选「加入 Anki」。也能按住 <kbd data-modifier>Alt</kbd> 点击原词。卡片正面保留原句，背面写上所选词义。</p>
               <div class="example">
                 <p class="card-pair" translate="no"><strong lang="en">crane</strong> <span aria-hidden="true">→</span> <span lang="zh-CN" id="chosen">鹤</span></p>
                 <button class="text-link" id="sample-card" type="button" aria-haspopup="dialog" aria-describedby="chosen" data-enhance>预览卡片 <span aria-hidden="true">→</span></button>
@@ -137,11 +137,11 @@
         <div>
           <details>
             <summary>阅读内容会发给谁？</summary>
-            <p>本地词典在浏览器内查词。选择在线翻译时，包含生词的句子和目标位置会发给你配置的服务，Jev 还会收到词典候选。这里的试读只展示预先写好的示例。</p>
+            <p>默认在浏览器内查词，无需联网。启用普通 AI 后，包含生词的句子和目标位置会发给你配置的服务。用 Jev 为多义词选义时，还会发送词典候选。官网试读使用预先写好的示例。</p>
           </details>
           <details>
             <summary>一个词有好几个意思，怎么选？</summary>
-            <p>用本地词典时，点击右下角带三角标记的中文释义，可以查看其他释义，挑选适合这句话的意思。想让模型结合上下文选义，可以在设置里配置普通 AI 或「词典 + Jev」。</p>
+            <p>本地词典会参考词形和句子里的搭配。点击中文标注，选一个适合这句话的意思。想撤销就选「恢复自动」。也可以在设置里选择普通 AI 或「词典 + Jev」。</p>
           </details>
           <details>
             <summary>为什么有的词上方没有标注？</summary>
@@ -157,8 +157,12 @@
             <p>先点一下网页正文，离开输入框，再按默认快捷键 <span class="keys"><kbd>Alt</kbd> + <kbd>G</kbd></span>。在 Mac 上请用 <kbd>Option</kbd> 代替 <kbd>Alt</kbd>。如果和其他快捷键冲突，可以在 <span translate="no">Glossa</span> 设置里更换。</p>
           </details>
           <details>
+            <summary>只用键盘怎么查词和制卡？</summary>
+            <p>在已开启标注的网页上，按 Tab 进入标注，用左右方向键换词，按回车查看释义。用上下方向键选义，按回车确认。查看释义时按一次 Tab 就能到「加入 Anki」，按 Esc 可以关闭释义。</p>
+          </details>
+          <details>
             <summary>制卡需要什么？</summary>
-            <p>在电脑上打开安装了 AnkiConnect 的 Anki，进入 Glossa 设置测试连接并选择牌组。只有主动制卡时才会向 AnkiConnect 提交卡片。两种在线翻译模式需要配置普通 AI 来生成卡片。</p>
+            <p>在电脑上打开安装了 AnkiConnect 的 Anki，进入 Glossa 设置测试连接并选择牌组。只有主动制卡时才会向 AnkiConnect 提交卡片。两种在线翻译模式还会把原句和目标词发给普通 AI 生成卡片。</p>
           </details>
         </div>
       </section>
