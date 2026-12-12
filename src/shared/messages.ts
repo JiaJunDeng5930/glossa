@@ -25,6 +25,8 @@ export const RpcContract = {
   "known.words.clear": { sources: ["options"], payload: isEmptyPayload, responses: { "known.words.changed": isEmptyPayload } },
   "word.clicked": { sources: ["content-script"], payload: isUserWordClickPayload, responses: { "word.clicked.ok": clickedOk, "word.card.duplicate": duplicate } },
   "translation.state.sync": { sources: ["content-script"], payload: isEmptyPayload, responses: { "translation.state.response": enabled } },
+  "translation.state.toggle": { sources: ["content-script"], payload: isEmptyPayload, responses: { "translation.state.response": enabled } },
+  "translation.state.publish": { sources: ["content-script"], payload: enabled, responses: { "translation.state.response": enabled } },
   "gloss.cache.clear": { sources: ["options"], payload: isEmptyPayload, responses: { "gloss.cache.cleared": isEmptyPayload } },
   "card.history.reset": { sources: ["options"], payload: isEmptyPayload, responses: { "card.history.reset.ok": isEmptyPayload } }
 } as const;

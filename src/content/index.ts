@@ -95,7 +95,10 @@ async function boot(): Promise<void> {
   const lifecycleCleanups: Array<() => void> = [];
   let autoTranslateEnabled = settings?.autoTranslateEnabled ?? false;
   let wordClickTimeout = cardOperationTimeoutMs(settings);
-  let translationEnabled = autoTranslateEnabled;
+  const isTopFrame = window.top === window;
+  let translationEnabled = isTopFrame && autoTranslateEnabled;
+  let frameStateReceived = false;
+  let frameVisible = isTopFrame || typeof IntersectionObserver === "undefined";
   let selectionController: ReturnType<typeof createSelectionController> | undefined;
   let observer: MutationObserver | undefined;
   let currentGlossSession: GlossSession | undefined;
@@ -173,6 +176,12 @@ async function boot(): Promise<void> {
     registerLifecycleCleanup(() => target.removeEventListener(type, listener, options));
   };
 
+  const publishFrameState = (): void => {
+    if (!isTopFrame || !window.frames.length || stopped) return;
+    void runtimeMessage(createContentMessage("translation.state.publish", { enabled: translationEnabled }))
+      .catch(error => handleRuntimeError("translation.state.publish", error));
+  };
+
   const synchronizeRouteState = (manualActivation = false): boolean => {
     if (lastHref === location.href) return false;
     lastHref = location.href;
@@ -187,8 +196,13 @@ async function boot(): Promise<void> {
     overlay.clear();
     viewport?.reset();
     pendingGenerationRefreshKeys.clear();
-    // Manual activation belongs to one route; navigation restores the configured automatic default.
-    translationEnabled = manualActivation || autoTranslateEnabled;
+    // Only the top document owns the route choice. A reader embedded in an
+    // iframe can change chapters without resetting the tab's reading state.
+    if (isTopFrame) {
+      const wasEnabled = translationEnabled;
+      translationEnabled = manualActivation || autoTranslateEnabled;
+      if (wasEnabled !== translationEnabled) publishFrameState();
+    }
     return true;
   };
 
@@ -197,7 +211,7 @@ async function boot(): Promise<void> {
       return;
     }
     synchronizeRouteState(options.manualActivation === true);
-    if (!translationEnabled) {
+    if (!translationEnabled || !frameVisible) {
       return;
     }
     const version = ++scanVersion;
@@ -554,7 +568,7 @@ async function boot(): Promise<void> {
       return;
     }
     synchronizeRouteState();
-    if (!translationEnabled) {
+    if (!translationEnabled || !frameVisible) {
       return;
     }
     // Coalesce a burst without postponing delivery forever on a live feed.
@@ -619,7 +633,19 @@ async function boot(): Promise<void> {
   const onShortcutKeyDown = createTranslationShortcutHandler({
     shortcut: () => settings?.translateShortcutKey ?? "Alt+G",
     beforeToggle: () => selectionController?.releaseHold(),
-    toggle: () => toggleTranslation("shortcut")
+    async toggle() {
+      if (isTopFrame) {
+        await toggleTranslation("shortcut");
+        publishFrameState();
+        return;
+      }
+      try {
+        const response = await runtimeMessage(createContentMessage("translation.state.toggle", {}));
+        if (response.type === "error") handleRuntimeError("translation.state.toggle", response.payload);
+      } catch (error) {
+        handleRuntimeError("translation.state.toggle", error);
+      }
+    }
   });
 
   reconcileSettingsChange = async (nextSettings) => {
@@ -663,8 +689,15 @@ async function boot(): Promise<void> {
     if (!isTranslateActivationMessage(message) && !isTranslationToggleMessage(message) && !isTranslationSetMessage(message)) {
       return false;
     }
+    if (isTranslationSetMessage(message)) {
+      if (isTopFrame && message.childrenOnly === true) {
+        sendResponse({ ok: true, enabled: translationEnabled } satisfies TranslationControlResponse);
+        return false;
+      }
+      frameStateReceived = true;
+    }
     const action = isTranslationSetMessage(message)
-      ? setTranslationState(message.enabled, "popup")
+      ? setTranslationState(message.enabled, "frame-sync")
       : isTranslationToggleMessage(message)
         ? toggleTranslation("popup")
         : setTranslationState(true, "popup");
@@ -743,11 +776,28 @@ async function boot(): Promise<void> {
     occurrencesFor(document).observe(root);
   }
 
+  // Client rectangles inside a hidden or offscreen iframe still look visible
+  // in its own coordinates. Intersect with the outer viewport before reading.
+  if (!frameVisible) {
+    const visibility = new IntersectionObserver(entries => {
+      const entry = entries.at(-1);
+      if (!entry || stopped) return;
+      const visible = entry.isIntersecting && entry.intersectionRect.width > 0 && entry.intersectionRect.height > 0;
+      if (frameVisible === visible) return;
+      frameVisible = visible;
+      if (visible) scheduleScan("frame-visible");
+      else scanVersion++;
+    });
+    visibility.observe(document.documentElement);
+    registerLifecycleCleanup(() => visibility.disconnect());
+  }
+
   // @behavior glossa.extension_contracts.frame_state_sync.child_apply A child frame adopts frame zero's live state before its first viewport scan.
-  if (window.top !== window) {
+  if (!isTopFrame) {
     try {
       const response = await runtimeMessage(createContentMessage("translation.state.sync", {}));
-      if (response.type === "translation.state.response") {
+      // A live update beats a snapshot requested before that update.
+      if (!frameStateReceived && response.type === "translation.state.response") {
         translationEnabled = response.payload.enabled;
       }
     } catch (error) {
@@ -776,7 +826,7 @@ async function boot(): Promise<void> {
   registerLifecycleCleanup(() => selectionController?.detach());
 
   bootFailureCleanup = undefined;
-  if (translationEnabled) void scanAndRender("boot").catch(error => handleRuntimeError("content.scan", error));
+  if (translationEnabled && !frameStateReceived) void scanAndRender("boot").catch(error => handleRuntimeError("content.scan", error));
 
   function updatePendingTokenState(session: GlossSession, outcome: GlossTokenPayload, render: { result: string }): void {
     if (outcome.status === "pending" && render.result !== "skipped") {
@@ -894,7 +944,7 @@ function isTranslationToggleMessage(value: unknown): value is { type: "glossa.to
     && value.type === "glossa.toggleTranslationState";
 }
 
-function isTranslationSetMessage(value: unknown): value is { type: "glossa.setTranslationState"; enabled: boolean } {
+function isTranslationSetMessage(value: unknown): value is { type: "glossa.setTranslationState"; enabled: boolean; childrenOnly?: boolean } {
   return typeof value === "object"
     && value !== null
     && "type" in value

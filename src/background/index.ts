@@ -26,19 +26,31 @@ const handleMessage = createBackgroundMessageHandler({
   ai,
   dictionary,
   anki,
-  async getTopFrameTranslationState(tabId) {
-    while (true) {
-      const response = await chrome.tabs.sendMessage(tabId, { type: "glossa.getTranslationState" }, { frameId: 0 });
-      if (isTranslationControlResponse(response)) {
-        return response.enabled;
-      }
-      if (!isTranslationBootingResponse(response)) {
-        throw new Error("Top-frame translation state response is malformed");
-      }
-      await new Promise<void>((resolve) => globalThis.setTimeout(resolve, 100));
-    }
+  getTopFrameTranslationState: tabId => requestTopFrame(tabId, "glossa.getTranslationState"),
+  toggleTopFrameTranslation: tabId => requestTopFrame(tabId, "glossa.toggleTranslationState"),
+  async publishFrameState(tabId, enabled) {
+    await chrome.tabs.sendMessage(tabId, { type: "glossa.setTranslationState", enabled, childrenOnly: true });
   }
 });
+
+async function requestTopFrame(tabId: number, type: "glossa.getTranslationState" | "glossa.toggleTranslationState"): Promise<boolean> {
+  // An iframe can finish before the parent document receives its content
+  // script. Retry only when no action was taken, within the caller's deadline.
+  const deadline = performance.now() + 4_000;
+  do {
+    let response: unknown;
+    try {
+      response = await chrome.tabs.sendMessage(tabId, { type }, { frameId: 0 });
+    } catch (error) {
+      if (!(error instanceof Error && error.message.includes("Receiving end does not exist"))) throw error;
+      response = { phase: "booting" };
+    }
+    if (isTranslationControlResponse(response)) return response.enabled;
+    if (!isTranslationBootingResponse(response)) throw new Error("Top-frame translation state response is malformed");
+    await new Promise<void>(resolve => globalThis.setTimeout(resolve, 100));
+  } while (performance.now() < deadline);
+  throw new Error("Top-frame translation was not ready in time");
+}
 
 chrome.runtime.onInstalled.addListener(openOnboardingAfterInstall);
 
@@ -76,7 +88,10 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, sender, sendResponse)
       return;
     }
     const tabId = sender.tab?.id;
-    sendResponse(await handleMessage(message, tabId === undefined ? {} : { tabId }));
+    sendResponse(await handleMessage(message, {
+      ...(tabId === undefined ? {} : { tabId }),
+      ...(sender.frameId === undefined ? {} : { frameId: sender.frameId })
+    }));
   })().catch((error) => {
     trace({
       component: "service-worker",

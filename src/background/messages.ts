@@ -26,11 +26,14 @@ export interface BackgroundMessageHandlerDeps {
   dictionary?: Dictionary;
   anki: Pick<AnkiClient, "createNote">;
   getTopFrameTranslationState?: (tabId: number) => Promise<boolean>;
+  toggleTopFrameTranslation?: (tabId: number) => Promise<boolean>;
+  publishFrameState?: (tabId: number, enabled: boolean) => Promise<void>;
   now?: () => number;
 }
 
 export interface BackgroundMessageContext {
   tabId?: number;
+  frameId?: number;
 }
 
 type BackgroundHandledMessage = Exclude<RuntimeToBackgroundMessage, { type: "gloss.cache.clear" }>;
@@ -74,6 +77,19 @@ export function createBackgroundMessageHandler(deps: BackgroundMessageHandlerDep
           throw new Error("Top-frame translation state is unavailable");
         }
         const enabled = await deps.getTopFrameTranslationState(context.tabId);
+        return createBackgroundResponse(message, "translation.state.response", { enabled });
+      }
+      if (message.type === "translation.state.toggle" || message.type === "translation.state.publish") {
+        if (context.tabId === undefined || !deps.publishFrameState) throw new Error("No tab for frame synchronization");
+        let enabled: boolean;
+        if (message.type === "translation.state.publish") {
+          if (context.frameId !== 0) throw new Error("Only the top frame owns the tab's reading state");
+          enabled = message.payload.enabled;
+        } else {
+          if (!deps.toggleTopFrameTranslation) throw new Error("Top-frame translation control is unavailable");
+          enabled = await deps.toggleTopFrameTranslation(context.tabId);
+        }
+        await deps.publishFrameState(context.tabId, enabled);
         return createBackgroundResponse(message, "translation.state.response", { enabled });
       }
       // @behavior glossa.card_creation.history_reset.serialization A reset waits for earlier card requests and blocks later card requests until local history is cleared.
