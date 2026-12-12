@@ -369,6 +369,34 @@ describe("background message handler", () => {
     expect(anki.createNote).toHaveBeenCalledTimes(2);
   });
 
+  it("confirms duplicates by word while reusing a card only for the same occurrence", async () => {
+    const { storage, cardCache, cardedWords } = createMemoryStorage(DEFAULT_SETTINGS);
+    const ai = {
+      ankiCard: vi.fn(async ({ token }: { token: { startOffset: number } }) => token.startOffset === 4
+        ? { front: "She <b>saw</b> the saw.", back: "看见" }
+        : { front: "She saw the <b>saw</b>.", back: "锯子" })
+    };
+    const anki = { createNote: vi.fn(async (_input: Parameters<AnkiClient["createNote"]>[0]) => 42) };
+    const handler = createBackgroundMessageHandler({ storage, ai, anki });
+    const click = (startOffset: number, allowDuplicateCard = false) => handler(createContentMessage("word.clicked", {
+      pageUrl: "https://example.test/saw",
+      sentence: "She saw the saw.",
+      token: { id: "target", sentenceId: "sentence", surface: "saw", lemma: "saw", startOffset, endOffset: startOffset + 3 },
+      allowDuplicateCard
+    }));
+
+    await click(4);
+    await expect(click(12)).resolves.toMatchObject({ type: "word.card.duplicate" });
+    expect(ai.ankiCard).toHaveBeenCalledTimes(1);
+    await click(12, true);
+    await click(4, true);
+
+    expect(ai.ankiCard).toHaveBeenCalledTimes(2);
+    expect(anki.createNote.mock.calls.map(([input]) => input.card.back)).toEqual(["看见", "锯子", "看见"]);
+    expect(cardCache.size).toBe(2);
+    expect(cardedWords.size).toBe(1);
+  });
+
   it("generates fresh card content for a confirmed duplicate in a new sentence", async () => {
     const { storage } = createMemoryStorage();
     await storage.settings.set(DEFAULT_SETTINGS);

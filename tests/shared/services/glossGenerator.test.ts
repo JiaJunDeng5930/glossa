@@ -4,7 +4,7 @@ import { createDiagnosticError } from "../../../src/shared/errors";
 import type { GlossFrameBackendInput } from "../../../src/shared/services/aiClient";
 import type { Dictionary, DictionarySense } from "../../../src/shared/services/dictionary";
 import { createGlossGenerator } from "../../../src/shared/services/glossGenerator";
-import type { JevClient } from "../../../src/shared/services/jevClient";
+import { createJevClient, type JevClient } from "../../../src/shared/services/jevClient";
 import { DEFAULT_SETTINGS, type GlossaSettings } from "../../../src/shared/types";
 import { deferred } from "../../state-model/asyncHarness";
 
@@ -133,6 +133,105 @@ describe("gloss generator", () => {
       { requestItemId: "request-bank", error: { reason: "invalid-response", service: "jev" } }
     ] });
     expect(fixture.ai.glossFrame).not.toHaveBeenCalled();
+  });
+
+  it.each(["llm", "dictionary-jev"] as const)("rejects only mismatched or blank %s answers", async mode => {
+    const fixture = createFixture();
+    fixture.dictionary.lookup.mockResolvedValue({ kind: "missing" });
+    fixture.ai.glossFrame.mockResolvedValue({ items: [
+      { requestItemId: "request-bank", value: { targetText: "crane", display: "鹤" } },
+      { requestItemId: "request-crane", value: { targetText: "crane", display: "\n\u200b " } },
+      { requestItemId: "request-isn’t", value: { targetText: " ISN'T ", display: " 不是 " } },
+      { requestItemId: "request-café", value: { targetText: "cafe\u0301", display: "咖啡馆" } }
+    ] });
+    const input = frame(["bank", "crane", "isn’t", "café"], { ...DEFAULT_SETTINGS, translation: { mode, fallbackToLlm: true } });
+    await expect(fixture.generator.glossFrame(input)).resolves.toMatchObject({ items: [
+      { requestItemId: "request-bank", error: { reason: "invalid-response", service: "ai" } },
+      { requestItemId: "request-crane", error: { reason: "invalid-response", service: "ai" } },
+      { requestItemId: "request-isn’t", value: { targetText: "isn’t", display: "不是" } },
+      { requestItemId: "request-café", value: { targetText: "café", display: "咖啡馆" } }
+    ] });
+  });
+
+  it("shows an unambiguous definition without a key, excluding form notes and labels", async () => {
+    const { ai, dictionary } = createFixture();
+    const fetchImpl = vi.fn<typeof fetch>();
+    const generator = createGlossGenerator({ ai, dictionary, jev: createJevClient(fetchImpl) });
+    dictionary.lookup
+      .mockResolvedValueOnce({ kind: "found", senses: [{ id: "one", definition: "冰川" }, { id: "two", definition: "冰川" }] })
+      .mockResolvedValueOnce({ kind: "found", senses: [
+        { id: "pointer", definition: "go 的过去分词" }, { id: "base", definition: "去" }
+      ] })
+      .mockResolvedValueOnce({ kind: "found", senses: [{ id: "name", definition: "[人名]" }] });
+    const response = await generator.glossFrame(frame(["glacier", "gone", "label", "bank"], dictionarySettings(true)));
+    expect(response.items).toMatchObject([
+      { value: { display: "冰川" } },
+      { value: { display: "去" } },
+      { error: { reason: "not-found", service: "dictionary" } },
+      { error: { reason: "unauthorized", service: "jev" } }
+    ]);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(ai.glossFrame).not.toHaveBeenCalled();
+  });
+
+  it.each([401, 429])("does not send queued words after Jev refuses a frame with HTTP %d", async status => {
+    const fixture = createFixture();
+    fixture.jev.selectSense.mockRejectedValue(createDiagnosticError(
+      status === 401 ? "unauthorized" : "service-error", "Jev refused", { service: "jev", status }
+    ));
+    const words = Array.from({ length: 16 }, (_, index) => `word${index}`);
+    const response = await fixture.generator.glossFrame(frame(words, dictionarySettings(true)));
+    expect(response.items).toHaveLength(words.length);
+    expect(response.items.every(item => "error" in item && item.error.status === status)).toBe(true);
+    expect(fixture.jev.selectSense.mock.calls.length).toBeLessThanOrEqual(4);
+    expect(fixture.ai.glossFrame).not.toHaveBeenCalled();
+    fixture.jev.selectSense.mockResolvedValue({ senseId: "river" });
+    await expect(fixture.generator.glossFrame(frame(["bank"]))).resolves.toMatchObject({ items: [{ value: { display: "河岸；堤岸" } }] });
+  });
+
+  it("shares four Jev slots across frames and skips a queued item whose last reader left", async () => {
+    const fixture = createFixture();
+    const slow = deferred<{ senseId: string }>();
+    fixture.jev.selectSense.mockImplementation(() => slow.promise);
+    const first = fixture.generator.glossFrame(frame(["a", "b", "c", "d"]));
+    const withdrawn = new AbortController();
+    const second = fixture.generator.glossFrame({
+      ...frame(["e", "f"]),
+      itemSignals: new Map([["request-e", withdrawn.signal]])
+    });
+    await vi.waitFor(() => expect(fixture.jev.selectSense).toHaveBeenCalledTimes(4));
+    withdrawn.abort();
+    slow.resolve({ senseId: "finance" });
+    await Promise.all([first, second]);
+    expect(fixture.jev.selectSense.mock.calls.map(([input]) => input.word.surface)).toEqual(["a", "b", "c", "d", "f"]);
+  });
+
+  it("starts fallback alongside Jev and cancels it only when every missing word loses its last reader", async () => {
+    const fixture = createFixture();
+    fixture.dictionary.lookup.mockImplementation(async ({ surface }) => surface === "bank"
+      ? { kind: "found", senses }
+      : { kind: "missing" });
+    const slow = deferred<{ senseId: string }>();
+    fixture.jev.selectSense.mockImplementation(() => slow.promise);
+    fixture.ai.glossFrame.mockImplementation(async ({ signal }) => new Promise((_resolve, reject) => {
+      signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+    }));
+    const left = new AbortController();
+    const right = new AbortController();
+    const pending = fixture.generator.glossFrame({
+      ...frame(["bank", "left", "right"], dictionarySettings(true)),
+      itemSignals: new Map([["request-left", left.signal], ["request-right", right.signal]])
+    });
+    await vi.waitFor(() => expect(fixture.ai.glossFrame).toHaveBeenCalledTimes(1));
+    const request = fixture.ai.glossFrame.mock.calls[0]![0];
+    expect(request.items.map(item => item.token.surface)).toEqual(["left", "right"]);
+    left.abort();
+    expect(request.signal?.aborted).toBe(false);
+    right.abort();
+    expect(request.signal?.aborted).toBe(true);
+    slow.resolve({ senseId: "river" });
+    const response = await pending;
+    expect(response.items[0]).toMatchObject({ value: { display: "河岸；堤岸" } });
   });
 
   it("bounds classification concurrency and avoids queued requests after cancellation", async () => {

@@ -667,7 +667,7 @@ describe("gloss resolver lookup-first pipeline", () => {
     }], newKeySettings, 100, { emit: (event) => newKeyEvents.push(event) });
     await vi.waitFor(() => expect(newKeyEvents).toEqual([{ tokenId: "t-new", status: "pending" }]));
 
-    frameResolvers.get("old-key")?.(frameReply(ai.glossFrame.mock.calls.at(-1)![0], "旧钥"));
+    frameResolvers.get("old-key")?.(frameReply(ai.glossFrame.mock.calls[0]![0], "旧钥"));
     await vi.waitFor(() => expect(ai.glossFrame).toHaveBeenCalledTimes(2));
     frameResolvers.get("new-key")?.(frameReply(ai.glossFrame.mock.calls.at(-1)![0], "新钥"));
     await Promise.all([first, second]);
@@ -726,7 +726,7 @@ describe("gloss resolver lookup-first pipeline", () => {
     }], longTimeoutSettings, 100, { emit: (event) => longTimeoutEvents.push(event) });
     await vi.waitFor(() => expect(longTimeoutEvents).toEqual([{ tokenId: "t-long", status: "pending" }]));
 
-    frameResolvers.get(2_500)?.(frameReply(ai.glossFrame.mock.calls.at(-1)![0], "短时"));
+    frameResolvers.get(2_500)?.(frameReply(ai.glossFrame.mock.calls[0]![0], "短时"));
     await vi.waitFor(() => expect(ai.glossFrame).toHaveBeenCalledTimes(2));
     frameResolvers.get(30_000)?.(frameReply(ai.glossFrame.mock.calls.at(-1)![0], "长时"));
     await Promise.all([first, second]);
@@ -1033,6 +1033,154 @@ describe("gloss resolver lookup-first pipeline", () => {
     expect(glossCache.size).toBe(kind === "missing" ? 1 : 0);
   });
 
+  it("repairs malformed cached answers without overriding an explicit ignore", async () => {
+    const { storage, glossCache } = createMemoryStorage(testSettings());
+    for (const word of ["novel", "obscure", "ignored"]) {
+      await storage.lexicon.put(record(word, word === "ignored" ? "ignored" : "known"));
+      await storage.glossCache.put(await cacheKey(word, word, 0, word.length), {
+        tokenId: "old", targetText: word === "novel" ? "another" : word,
+        display: word === "novel" ? "别的词" : "  ", createdAt: 50
+      });
+    }
+    const generator = { glossFrame: vi.fn(async (input: GlossFrameBackendInput) => frameReply(input, "已修复")) };
+    const resolver = createGlossResolver({ storage, generator, dbReadCoalesceMs: 0 });
+    const scans = ["novel", "obscure", "ignored"].map(word => startSession(resolver, word, word));
+    await Promise.all(scans.map(scan => scan.done));
+    expect(scans.map(scan => scan.events.at(-1)?.status)).toEqual(["ready", "ready", "hidden"]);
+    expect(Array.from(glossCache.values()).filter(entry => entry.display === "已修复")).toHaveLength(2);
+  });
+
+  it("allows the next viewport to finish first and limits simultaneous AI batches", async () => {
+    const { storage } = createMemoryStorage(testSettings());
+    const first = deferred();
+    const second = deferred();
+    const generator = { glossFrame: vi.fn(async (input: GlossFrameBackendInput) => {
+      const word = input.items[0]!.token.surface;
+      if (word === "crane") await first.promise;
+      if (word === "glacier") await second.promise;
+      return frameReply(input, "释义");
+    }) };
+    const resolver = createGlossResolver({ storage, generator, dbReadCoalesceMs: 0, frameMaxItems: 1 });
+    const oldScreen = startSession(resolver, "old", "crane");
+    await vi.waitFor(() => expect(generator.glossFrame).toHaveBeenCalledTimes(1));
+    const current = startSession(resolver, "new", "glacier");
+    await vi.waitFor(() => expect(generator.glossFrame).toHaveBeenCalledTimes(2));
+    const queued = startSession(resolver, "later", "falcon");
+    await vi.waitFor(() => expect(queued.events).toHaveLength(1));
+    expect(generator.glossFrame).toHaveBeenCalledTimes(2);
+
+    second.resolve();
+    await Promise.all([current.done, queued.done]);
+    expect(current.events.at(-1)?.status).toBe("ready");
+    expect(queued.events.at(-1)?.status).toBe("ready");
+    expect(oldScreen.events.at(-1)?.status).toBe("pending");
+    first.resolve();
+    await oldScreen.done;
+  });
+
+  it("does not rejoin an obsolete job when a new scan follows a cache clear", async () => {
+    const { storage, glossCache } = createMemoryStorage(testSettings());
+    const slow = deferred();
+    let calls = 0;
+    const generator = { glossFrame: vi.fn(async (input: GlossFrameBackendInput) => {
+      if (calls++) return frameReply(input, "新释义");
+      await slow.promise;
+      return frameReply(input, "旧释义");
+    }) };
+    const resolver = createGlossResolver({ storage, generator, dbReadCoalesceMs: 0, frameMaxItems: 1 });
+    const old = startSession(resolver, "same", "crane");
+    await vi.waitFor(() => expect(generator.glossFrame).toHaveBeenCalledTimes(1));
+    await resolver.clearCache();
+    const replacement = startSession(resolver, "same", "crane");
+    await replacement.done;
+    slow.resolve();
+    await old.done;
+    const replay = startSession(resolver, "same", "crane");
+    await replay.done;
+    expect(replay.events).toMatchObject([{ status: "ready", item: { display: "新释义" } }]);
+    expect(Array.from(glossCache.values())).toMatchObject([{ display: "新释义" }]);
+  });
+
+  it("reports a Jev failure once while an unrelated fallback request is still pending", async () => {
+    const settings: GlossaSettings = { ...testSettings(), translation: { mode: "dictionary-jev", fallbackToLlm: true } };
+    const { storage, glossCache } = createMemoryStorage(settings);
+    const slow = deferred();
+    const generator = createGlossGenerator({
+      ai: { async glossFrame(input) {
+        await slow.promise;
+        return frameReply(input, "补充释义");
+      } },
+      dictionary: {
+        id: "fixture", version: "1",
+        async lookup({ surface }) {
+          if (surface === "invented") return { kind: "missing" };
+          return { kind: "found", senses: [{ id: "a", definition: "鹤" }, { id: "b", definition: "起重机" }] };
+        }
+      },
+      jev: { async selectSense() { throw new Error("Jev unavailable"); } }
+    });
+    const resolver = createGlossResolver({ storage, generator, dbReadCoalesceMs: 0, frameMaxItems: 2, frameMaxMs: 60_000 });
+    const jev = startSession(resolver, "a", "crane", settings);
+    const fallback = startSession(resolver, "b", "invented", settings);
+    await vi.waitFor(() => expect(jev.events.at(-1)).toMatchObject({ status: "error", error: { service: "jev" } }));
+    expect(fallback.events.at(-1)?.status).toBe("pending");
+    slow.resolve();
+    await Promise.all([jev.done, fallback.done]);
+    expect(jev.events.map(event => event.status)).toEqual(["pending", "error"]);
+    expect(fallback.events.map(event => event.status)).toEqual(["pending", "ready"]);
+    expect([...glossCache.values()]).toMatchObject([{ targetText: "invented" }]);
+  });
+
+  it("cancels only unshared Jev jobs, streams the replacement and ignores a late selection", async () => {
+    const settings: GlossaSettings = { ...testSettings(), translation: { mode: "dictionary-jev", fallbackToLlm: true } };
+    const { storage, glossCache } = createMemoryStorage(settings);
+    const oldBank = deferred<{ senseId: string }>();
+    const sharedCrane = deferred<{ senseId: string }>();
+    const signals = new Map<string, AbortSignal>();
+    const generator = createGlossGenerator({
+      ai: { glossFrame: vi.fn() },
+      dictionary: {
+        id: "fixture", version: "1",
+        async lookup() {
+          return { kind: "found", senses: [{ id: "old", definition: "旧释义" }, { id: "new", definition: "新释义" }] };
+        }
+      },
+      jev: { async selectSense({ word, signal }) {
+        if (signals.has(word.surface)) return { senseId: "new" };
+        signals.set(word.surface, signal!);
+        return word.surface === "crane" ? sharedCrane.promise : oldBank.promise;
+      } }
+    });
+    const resolver = createGlossResolver({ storage, generator, dbReadCoalesceMs: 0, frameMaxItems: 2, frameMaxMs: 30 });
+    const closedEvents: GlossTokenOutcome[] = [];
+    const original = resolver.createSession("https://example.test/original", settings, 100, { emit: event => closedEvents.push(event) });
+    await original.acceptChunk("both", 0, ["bank", "crane"].map(word => ({
+      id: word, text: word, tokens: [{ id: word, sentenceId: word, surface: word, lemma: word, startOffset: 0, endOffset: word.length }]
+    })));
+    await vi.waitFor(() => expect(signals.size).toBe(2));
+
+    const other = startSession(resolver, "other", "crane", settings);
+    await vi.waitFor(() => expect(other.events).toHaveLength(1));
+    original.close();
+    expect(signals.get("bank")?.aborted).toBe(true);
+    expect(signals.get("crane")?.aborted).toBe(false);
+    const replacement = startSession(resolver, "new", "bank", settings);
+    await replacement.done;
+    expect(replacement.events.at(-1)).toMatchObject({ status: "ready", item: { display: "新释义" } });
+    sharedCrane.resolve({ senseId: "new" });
+    await vi.waitFor(() => expect(other.events.at(-1)?.status).toBe("ready"));
+    expect(glossCache.size).toBe(1);
+    const lateReader = startSession(resolver, "late", "crane", settings);
+    await lateReader.done;
+    expect(lateReader.events).toMatchObject([{ status: "ready", item: { display: "新释义" } }]);
+
+    oldBank.resolve({ senseId: "old" });
+    await Promise.all([original.finish(), other.done]);
+    expect(closedEvents.map(event => event.status)).toEqual(["pending", "pending"]);
+    expect(other.events.map(event => event.status)).toEqual(["pending", "ready"]);
+    expect([...glossCache.values()].map(item => item.display)).toEqual(["新释义", "新释义"]);
+  });
+
   it("removes queued jobs when their final subscriber closes", async () => {
     const { storage, glossCache } = createMemoryStorage(testSettings());
     const ai = { glossFrame: vi.fn(async (input: GlossFrameBackendInput) => frameReply(input, "译文")) };
@@ -1132,9 +1280,9 @@ function frameReply(input: GlossFrameBackendInput, display: string): GlossBacken
   return { items: input.items.map(({requestItemId, token}) => ({requestItemId, value: {targetText: token.surface, display}})) };
 }
 
-function startSession(resolver: ReturnType<typeof createGlossResolver>, tokenId: string, word: string) {
+function startSession(resolver: ReturnType<typeof createGlossResolver>, tokenId: string, word: string, settings = testSettings()) {
   const events: GlossTokenOutcome[] = [];
-  const session = resolver.createSession("https://example.test/" + tokenId, testSettings(), 100, { emit: (event) => events.push(event) });
+  const session = resolver.createSession("https://example.test/" + tokenId, settings, 100, { emit: (event) => events.push(event) });
   const done = session.acceptChunk(tokenId, 0, [{ id: tokenId, text: word, tokens: [{id:tokenId,sentenceId:tokenId,surface:word,lemma:word,startOffset:0,endOffset:word.length}] }]).then(() => session.finish());
   return { session, events, done };
 }

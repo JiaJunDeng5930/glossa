@@ -79,14 +79,23 @@ describe("cache keys", () => {
       lemma: "bank",
       targetLang: "zh-CN",
       promptVersion: "anki-v1",
-      sentence: "They rested on the river bank."
+      sentence: "They rested on the river bank.",
+      targetSpan: [25, 29] as const
     };
     const financeContext = {
       ...riverContext,
-      sentence: "The bank approved the loan."
+      sentence: "The bank approved the loan.",
+      targetSpan: [4, 8] as const
     };
 
     await expect(buildCardCacheKey(riverContext)).resolves.not.toBe(await buildCardCacheKey(financeContext));
     await expect(buildCardCacheKey(riverContext)).resolves.toBe(await buildCardCacheKey(riverContext));
+  });
+
+  it("separates two targets with the same spelling in one sentence", async () => {
+    const context = { lang: "en", lemma: "saw", targetLang: "zh-CN", promptVersion: "anki-v1", sentence: "She saw the saw." };
+    await expect(buildCardCacheKey({ ...context, targetSpan: [4, 7] })).resolves.not.toBe(
+      await buildCardCacheKey({ ...context, targetSpan: [12, 15] })
+    );
   });
 });

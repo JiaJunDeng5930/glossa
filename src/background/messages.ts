@@ -222,9 +222,10 @@ async function prepareCard(payload: UserWordClickPayload, deps: BackgroundMessag
     lemma: payload.token.lemma,
     targetLang: GLOSS_TARGET_LANG,
     promptVersion: offline
-      ? `${LOCAL_READING_VERSION}-${dictionaryIdentity.version}-${payload.token.startOffset}-${payload.token.endOffset}`
+      ? `${LOCAL_READING_VERSION}-${dictionaryIdentity.version}`
       : await promptCacheVersion(settings, settings.prompts.ankiCard),
-    sentence: payload.sentence
+    sentence: payload.sentence,
+    targetSpan: [payload.token.startOffset, payload.token.endOffset]
   });
   const cachedCard = await deps.storage.cardCache.get(cardKey);
   const card = cachedCard ?? (offline

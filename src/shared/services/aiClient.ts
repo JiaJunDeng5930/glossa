@@ -16,6 +16,8 @@ export interface GlossFrameBackendInput {
   settings: GlossaSettings;
   items: GlossFrameItem[];
   signal?: AbortSignal;
+  // Internal demand for each frame item. Never sent to the service.
+  itemSignals?: ReadonlyMap<string, AbortSignal>;
 }
 
 export interface AnkiCardInput {
@@ -35,44 +37,50 @@ export function createAiClient(fetchImpl: typeof fetch = fetch): AiClient {
   return {
     async probe(settings, signal) {
       if (isOpenAiProvider(settings.ai.provider)) {
-        await callOpenAiForTask(fetchImpl, settings, "Reply with OK.", { task: "connection-test" }, signal);
+        await callOpenAiForTask(fetchImpl, settings, "Reply with OK.", () => ({ task: "connection-test" }), signal);
       } else {
-        await postJson(fetchImpl, `${trimSlash(settings.ai.endpoint)}/gloss`, { items: [], targetLang: GLOSS_TARGET_LANG, prompt: settings.prompts.gloss, reasoningEffort: settings.ai.reasoningEffort, promptVersion: settings.promptVersion, modelVersion: settings.modelVersion }, undefined, settings.ai.requestTimeoutMs, validateGlossBackendOutput, signal);
+        await postJson(fetchImpl, `${trimSlash(settings.ai.endpoint)}/gloss`, () => ({ items: [], targetLang: GLOSS_TARGET_LANG, prompt: settings.prompts.gloss, reasoningEffort: settings.ai.reasoningEffort, promptVersion: settings.promptVersion, modelVersion: settings.modelVersion }), undefined, settings.ai.requestTimeoutMs, validateGlossBackendOutput, signal);
       }
     },
     async glossFrame(input) {
-      if (isOpenAiProvider(input.settings.ai.provider)) {
-        const output = await callOpenAiForTask(fetchImpl, input.settings, glossSystemInstruction(), {
+      const { settings, itemSignals } = input;
+      // An attempt may have failed after some pages stopped translating.
+      // Rebuild the body on retry so it contains only current requests.
+      const items = () => itemSignals
+        ? input.items.filter(item => !itemSignals.get(item.requestItemId)?.aborted)
+        : input.items;
+      if (isOpenAiProvider(settings.ai.provider)) {
+        requireHostedKey(settings);
+        const output = await callOpenAiForTask(fetchImpl, settings, glossSystemInstruction(), () => ({
           task: "gloss-frame",
-          prompt: input.settings.prompts.gloss,
+          prompt: settings.prompts.gloss,
           targetLang: GLOSS_TARGET_LANG,
-          items: input.items
-        }, input.signal);
+          items: items()
+        }), input.signal);
         return parseJsonOutput(output, validateGlossBackendOutput);
       }
-      return postJson(fetchImpl, `${trimSlash(input.settings.ai.endpoint)}/gloss`, {
-        // glossa-backend accepts the same frame shape as the serial AI outlet:
-        // one request carries multiple sentence-grounded token lookups.
-        items: input.items,
+      return postJson(fetchImpl, `${trimSlash(settings.ai.endpoint)}/gloss`, () => ({
+        items: items(),
         targetLang: GLOSS_TARGET_LANG,
-        prompt: input.settings.prompts.gloss,
-        reasoningEffort: input.settings.ai.reasoningEffort,
-        promptVersion: input.settings.promptVersion,
-        modelVersion: input.settings.modelVersion
-      }, undefined, input.settings.ai.requestTimeoutMs, validateGlossBackendOutput, input.signal);
+        prompt: settings.prompts.gloss,
+        reasoningEffort: settings.ai.reasoningEffort,
+        promptVersion: settings.promptVersion,
+        modelVersion: settings.modelVersion
+      }), undefined, settings.ai.requestTimeoutMs, validateGlossBackendOutput, input.signal);
     },
     async ankiCard(input) {
       if (isOpenAiProvider(input.settings.ai.provider)) {
-        const output = await callOpenAiForTask(fetchImpl, input.settings, ankiCardSystemInstruction(), {
+        requireHostedKey(input.settings);
+        const output = await callOpenAiForTask(fetchImpl, input.settings, ankiCardSystemInstruction(), () => ({
           task: "anki-card",
           prompt: input.settings.prompts.ankiCard,
           targetLang: GLOSS_TARGET_LANG,
           sentence: input.sentence,
           token: input.token
-        });
+        }));
         return parseJsonOutput(output, validateAnkiCardOutput);
       }
-      return postJson(fetchImpl, `${trimSlash(input.settings.ai.endpoint)}/anki-card`, {
+      return postJson(fetchImpl, `${trimSlash(input.settings.ai.endpoint)}/anki-card`, () => ({
         sentence: input.sentence,
         token: input.token,
         targetLang: GLOSS_TARGET_LANG,
@@ -80,39 +88,39 @@ export function createAiClient(fetchImpl: typeof fetch = fetch): AiClient {
         reasoningEffort: input.settings.ai.reasoningEffort,
         promptVersion: input.settings.promptVersion,
         modelVersion: input.settings.modelVersion
-      }, undefined, input.settings.ai.requestTimeoutMs, validateAnkiCardOutput);
+      }), undefined, input.settings.ai.requestTimeoutMs, validateAnkiCardOutput);
     }
   };
 }
 
-async function callOpenAiForTask(fetchImpl: typeof fetch, settings: GlossaSettings, systemInstruction: string, payload: unknown, signal?: AbortSignal): Promise<string> {
+async function callOpenAiForTask(fetchImpl: typeof fetch, settings: GlossaSettings, systemInstruction: string, payload: () => unknown, signal?: AbortSignal): Promise<string> {
   if (settings.ai.provider === "openai-chat-completions") {
-    const response = await postJson(fetchImpl, settings.ai.endpoint, {
+    const response = await postJson(fetchImpl, settings.ai.endpoint, () => ({
       model: settings.modelVersion,
       messages: [
         { role: "developer", content: systemInstruction },
-        { role: "user", content: JSON.stringify(payload) }
+        { role: "user", content: JSON.stringify(payload()) }
       ],
       ...reasoningBody(settings)
-    }, settings.ai.apiKey, settings.ai.requestTimeoutMs, validateOpenAiChatCompletionResponse, signal);
+    }), settings.ai.apiKey, settings.ai.requestTimeoutMs, validateOpenAiChatCompletionResponse, signal);
     return response.choices[0]?.message.content ?? "";
   }
   if (settings.ai.provider === "openai-completions") {
-    const response = await postJson(fetchImpl, settings.ai.endpoint, {
+    const response = await postJson(fetchImpl, settings.ai.endpoint, () => ({
       model: settings.modelVersion,
-      prompt: `${systemInstruction}\n\n${JSON.stringify(payload)}`,
+      prompt: `${systemInstruction}\n\n${JSON.stringify(payload())}`,
       temperature: 0
-    }, settings.ai.apiKey, settings.ai.requestTimeoutMs, validateOpenAiCompletionResponse, signal);
+    }), settings.ai.apiKey, settings.ai.requestTimeoutMs, validateOpenAiCompletionResponse, signal);
     return response.choices[0]?.text ?? "";
   }
-  const response = await postJson(fetchImpl, settings.ai.endpoint, {
+  const response = await postJson(fetchImpl, settings.ai.endpoint, () => ({
     model: settings.modelVersion,
     input: [
       { role: "system", content: systemInstruction },
-      { role: "user", content: JSON.stringify(payload) }
+      { role: "user", content: JSON.stringify(payload()) }
     ],
     ...reasoningBody(settings)
-  }, settings.ai.apiKey, settings.ai.requestTimeoutMs, validateOpenAiResponse, signal);
+  }), settings.ai.apiKey, settings.ai.requestTimeoutMs, validateOpenAiResponse, signal);
   return response.output_text ?? response.output?.flatMap((item) => item.content ?? []).map((part) => part.text ?? "").join("") ?? "";
 }
 
@@ -133,6 +141,14 @@ function isOpenAiProvider(provider: GlossaSettings["ai"]["provider"]): boolean {
   return provider === "openai-responses" || provider === "openai-chat-completions" || provider === "openai-completions";
 }
 
+// A compatible local server may allow keyless use. Avoid sending reading
+// context to the hosted OpenAI API when it would reject authentication.
+function requireHostedKey(settings: GlossaSettings): void {
+  if (!settings.ai.apiKey && new URL(settings.ai.endpoint).hostname === "api.openai.com") {
+    throw createDiagnosticError("unauthorized", "AI API key is not configured", { service: "ai" });
+  }
+}
+
 function reasoningBody(settings: GlossaSettings): { reasoning?: { effort: Exclude<GlossaSettings["ai"]["reasoningEffort"], "none"> } } {
   if (settings.ai.reasoningEffort === "none") {
     return {};
@@ -141,7 +157,7 @@ function reasoningBody(settings: GlossaSettings): { reasoning?: { effort: Exclud
 }
 
 function glossSystemInstruction(): string {
-  return "Return strict JSON only for the gloss task: {\"items\":[{\"requestItemId\":\"...\",\"value\":{\"targetText\":\"...\",\"display\":\"...\"}}]}. Follow the prompt field in the user payload.";
+  return "Return strict JSON only for the gloss task: {\"items\":[{\"requestItemId\":\"...\",\"value\":{\"targetText\":\"...\",\"display\":\"...\"}}]}. Copy each requestItemId and its token.surface as targetText exactly. Follow the prompt field in the user payload.";
 }
 
 function ankiCardSystemInstruction(): string {
@@ -160,7 +176,7 @@ function parseJsonOutput<T>(value: string, validate: JsonValidator<T>): T {
   return validate(parsed);
 }
 
-async function postJson<T>(fetchImpl: typeof fetch, url: string, body: unknown, apiKey: string | undefined, timeoutMs: number, validate: JsonValidator<T>, signal?: AbortSignal): Promise<T> {
+async function postJson<T>(fetchImpl: typeof fetch, url: string, body: () => unknown, apiKey: string | undefined, timeoutMs: number, validate: JsonValidator<T>, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (apiKey) {
     headers.authorization = `Bearer ${apiKey}`;
@@ -176,10 +192,11 @@ async function postJson<T>(fetchImpl: typeof fetch, url: string, body: unknown, 
     }
     const timeout = globalThis.setTimeout(() => controller.abort(), timeoutMs);
     try {
+      controller.signal.throwIfAborted();
       const response = await fetchImpl(url, {
         method: "POST",
         headers,
-        body: JSON.stringify(body),
+        body: JSON.stringify(body()),
         signal: controller.signal
       });
       if (!response.ok) {
@@ -189,8 +206,10 @@ async function postJson<T>(fetchImpl: typeof fetch, url: string, body: unknown, 
       try {
         parsed = await response.json();
       } catch (error) {
+        controller.signal.throwIfAborted();
         throw invalidAiResponse("AI returned invalid JSON", error);
       }
+      controller.signal.throwIfAborted();
       return validate(parsed);
     } catch (error) {
       const diagnosticError = requestDiagnosticErrorFrom(error, { reason: "service-error", message: "AI backend request failed", service: "ai" });
@@ -297,9 +316,13 @@ function validateAnkiCardOutput(value: unknown): AnkiCard {
   return validateAnkiCard(value.cards[0]);
 }
 
+export function hasVisibleText(value: unknown): value is string {
+  return typeof value === "string" && /[^\s\p{Cf}]/u.test(value);
+}
+
 function validateAnkiCard(value: unknown): AnkiCard {
   assertRecord(value);
-  if (typeof value.front !== "string" || typeof value.back !== "string") {
+  if (!hasVisibleText(value.front) || !hasVisibleText(value.back)) {
     throw invalidResponseShape();
   }
   return { front: value.front, back: value.back };
