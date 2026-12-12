@@ -27,7 +27,9 @@ const FALLBACK_KNOWN_WORDS = [
 ];
 
 export function createKnownWordSet(words: Iterable<string> = FALLBACK_KNOWN_WORDS): Set<string> {
-  return new Set(Array.from(words, normalizeLemma));
+  const known = new Set<string>();
+  for (const word of words) known.add(normalizeLemma(word));
+  return known;
 }
 
 export function isKnownLemma(known: ReadonlySet<string>, value: string): boolean {

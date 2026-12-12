@@ -1,5 +1,5 @@
 import { partitionName, RareWords, wordHash } from "../src/shared/services/dictionaryTable.ts";
-import { encodeTable } from "./packDictionary.ts";
+import { compileReadingLists, encodeTable } from "./packDictionary.ts";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -90,10 +90,13 @@ export async function packEcdictAssets() {
   const files = new Map();
   const partitions = {};
   const frequent = new Set();
+  const presets = new Map();
   const lists = resolve(root, "assets/known-wordlists");
   for (const file of await readdir(lists)) {
     if (!file.endsWith(".txt")) continue;
-    for (const word of (await readFile(resolve(lists, file), "utf8")).split(/\s+/)) frequent.add(word.toLowerCase());
+    const words = new Set((await readFile(resolve(lists, file), "utf8")).toLowerCase().split(/\s+/).filter(Boolean));
+    presets.set(file, words);
+    for (const word of words) frequent.add(word);
   }
   const common = new Map();
   const partitionsByName = new Map();
@@ -121,7 +124,7 @@ export async function packEcdictAssets() {
   for (const [name, entries] of partitionsByName) add(name, entries);
   const manifest = { ...source, format: 4, partitions };
   files.set("manifest.json", JSON.stringify(manifest));
-  return { source, files };
+  return { source, files, readingLists: compileReadingLists(presets, common) };
 }
 
 export async function checkEcdictAssets(partitionReady) {
