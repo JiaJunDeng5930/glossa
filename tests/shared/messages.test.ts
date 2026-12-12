@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { createDiagnosticError } from "../../src/shared/errors";
 import { sanitizeTraceEvent } from "../../src/shared/diagnostics";
 import {
   createBackgroundResponse,
@@ -343,14 +344,32 @@ describe("extension message envelopes", () => {
 });
 
 describe("diagnostic trace sanitization", () => {
-  it("removes query strings and fragments from trace URLs", () => {
+  it("retains web origins and scan counters without page paths or provider text", () => {
+    const scanId = crypto.randomUUID();
     const event = sanitizeTraceEvent({
-      component: "content-script",
-      operation: "content.scan",
-      result: "ok",
-      url: "https://example.test/path?q=secret#section"
+      component: "content-script", operation: "content.scan", result: "error",
+      origin: "https://user:private@example.test:8443/private",
+      url: "https://example.test/private?q=private#private",
+      requestId: "private", error: createDiagnosticError("unauthorized", "private", { service: "ai", status: 403 }),
+      details: { reason: "shortcut", scanId, tokens: 8, prompt: "private" }
     });
+    expect(event).toMatchObject({
+      origin: "https://example.test:8443", url: "https://example.test",
+      error: { name: "ai:unauthorized", status: 403 },
+      details: { reason: "shortcut", scanId, tokens: 8 }
+    });
+    expect(JSON.stringify(event)).not.toContain("private");
+  });
 
-    expect(event.url).toBe("https://example.test/path");
+  it.each(["file:///private", "data:text/html,private", "not a URL"])("omits non-web URLs and raw exceptions for %s", url => {
+    const error = new Error("private");
+    error.name = "private";
+    const event = sanitizeTraceEvent({
+      component: "service-worker", operation: "gloss.session", result: "error", url, error,
+      details: { scanId: "private", reason: "private", store: "private" }
+    });
+    expect(event.url).toBeUndefined();
+    expect(event.error).toEqual({ name: "Error" });
+    expect(JSON.stringify(event)).not.toContain("private");
   });
 });
