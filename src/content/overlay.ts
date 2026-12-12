@@ -1,5 +1,6 @@
 import { applyAppearance, createInlineWord, showInlineLabel, type InlineWord } from "./inlineWord";
 import { createInlineStyles } from "./inlineStyles";
+import { createDuplicateCardPrompt, duplicatePromptStyle } from "./duplicateCardPrompt";
 import { openGloss, popoverStyle, type OpenGloss } from "./glossPopover";
 import { DEFAULT_SETTINGS, type AppearanceSettings, type GlossTokenPayload } from "../shared/types";
 import GLOSSA_THEME from "../shared/theme.json";
@@ -10,6 +11,8 @@ import { validateTokenForRender } from "./range";
 import { glossRefreshKey } from "./scanner";
 
 export interface GlossOverlay {
+  duplicateCard: ReturnType<typeof createDuplicateCardPrompt>;
+  readonly hasWords: boolean;
   applyTokenOutcome(token: ScannedToken | undefined, outcome: GlossTokenPayload, scanVersion: number): RenderSummary;
   applyStalePendingOutcome(outcome: GlossTokenPayload): RenderSummary;
   applyCardFeedback(input: CardFeedbackInput): RenderSummary;
@@ -104,7 +107,7 @@ export function createGlossOverlay(
       transform: translateY(0);
     }
   `;
-  style.textContent += popoverStyle + `
+  style.textContent += popoverStyle + duplicatePromptStyle + `
     @media (prefers-reduced-motion: reduce) {
       .selection-veil,
       .selection-note {
@@ -120,7 +123,15 @@ export function createGlossOverlay(
   selectionNote.className = "selection-note";
   selectionNote.dataset.glossaOwned = "1";
   selectionNote.textContent = "点击单词，加入 Anki";
-  shadow.append(style, veil, selectionNote);
+  if (doc.defaultView?.CSSStyleSheet?.prototype.replaceSync && "adoptedStyleSheets" in shadow) {
+    const sheet = new doc.defaultView.CSSStyleSheet();
+    sheet.replaceSync(style.textContent);
+    shadow.adoptedStyleSheets.push(sheet);
+  } else {
+    shadow.append(style);
+  }
+  shadow.append(veil, selectionNote);
+  const duplicateCard = createDuplicateCardPrompt(shadow);
   doc.documentElement.append(host);
   const rendered = new Map<string, RenderedOccurrence>();
   let expandedGloss: { record: RenderedOccurrence; popover: OpenGloss } | undefined;
@@ -297,6 +308,8 @@ export function createGlossOverlay(
     return { status: outcome.status };
   }
   return {
+    duplicateCard,
+    get hasWords() { return rendered.size > 0; },
     applyTokenOutcome(token, outcome, version) {
       if (!token) return { result: "skipped", reason: "missing-token" };
       if (token.scanVersion !== version) return { result: "skipped", reason: "stale-scan" };
@@ -341,7 +354,10 @@ export function createGlossOverlay(
     setSelectionMode(active) { registry.mutate(() => { if (active) host.dataset.glossaSelecting = "true"; else delete host.dataset.glossaSelecting; }); },
     setAppearance(next) { appearance = next; registry.mutate(() => { applyAppearance(host, next); for (const record of rendered.values()) { applyAppearance(record.wrapper, next); scheduleGlossExpansion(record); } }); },
     markStalePendingAsError(ids, message) { for (const id of ids) { const record = rendered.get(id); if (record?.gloss.status === "pending" && registry.valid(record.token)) commit(record, { status: "error", message }, record.feedback); } },
-    clear() { closeExpandedGloss(); labelResizeObserver?.disconnect();
+    clear() {
+      duplicateCard.cancel();
+      closeExpandedGloss();
+      labelResizeObserver?.disconnect();
       if (expansionCheckFrame !== undefined) doc.defaultView?.cancelAnimationFrame(expansionCheckFrame);
       expansionCheckFrame = undefined;
       pendingExpansionChecks.clear();

@@ -5,7 +5,6 @@ import { diagnosticPayloadFrom } from "../shared/errors";
 import { createContentMessage, createGlossPortMessage, validateGlossPortOutbound } from "../shared/messages";
 import { glossOutputSettingsChanged, mergeStoredSettings } from "../shared/settings";
 import { cardOperationTimeoutMs } from "../shared/cardTimeout";
-import { promptDuplicateCardCreation, cancelDuplicateCardPrompt } from "./duplicateCardPrompt";
 import type { BackgroundResponseMessage, ContentToBackgroundMessage, ErrorPayload, GlossaSettings, GlossPortOutboundMessage, GlossTokenPayload } from "../shared/types";
 import { userMessageForError } from "../shared/userMessages";
 import { createGlossOverlay } from "./overlay";
@@ -112,8 +111,8 @@ async function boot(): Promise<void> {
       if (response.type === "word.clicked.ok") learningWords = undefined;
       return response;
     },
-    prompt: (input) => promptDuplicateCardCreation(document, input),
-    cancelPrompt: () => cancelDuplicateCardPrompt(document),
+    prompt: overlay.duplicateCard.open,
+    cancelPrompt: overlay.duplicateCard.cancel,
     onError: (error) => handleRuntimeError("word.clicked", error),
     errorMessage: runtimeFailureMessage
   });
@@ -767,7 +766,8 @@ async function boot(): Promise<void> {
   observer = new MutationObserver(mutations => {
     if (stopped) return;
     const routed = synchronizeRouteState();
-    if (!translationEnabled) return;
+    // Manual cards can own a live selection even on an untranslated page.
+    if (!translationEnabled && !overlay.hasWords) return;
     let changed = routed;
     let textChanged = false;
     let attributesChanged = false;
@@ -787,6 +787,7 @@ async function boot(): Promise<void> {
     if (textChanged) scanVersion++;
     if (attributesChanged) occurrencesFor(document).invalidate();
     overlay.pruneDisconnected();
+    cardOperations.prune();
     scheduleScan("mutation");
   });
   const onScroll = (): void => scheduleScan("scroll");
@@ -864,7 +865,11 @@ async function boot(): Promise<void> {
   selectionController = createSelectionController({
     document,
     shortcutKey: settings?.shortcutKey ?? "Alt",
-    onWordSelected(selection) { return cardOperations.start(selection, location.href); },
+    onWordSelected(selection) {
+      const root = selection.renderToken.textNode.getRootNode();
+      if (root instanceof ShadowRoot) observeShadowRoot(root);
+      return cardOperations.start(selection, location.href);
+    },
     onSelectionModeChange(active) {
       overlay.setSelectionMode(active);
     },
@@ -968,7 +973,7 @@ function elapsedMs(startedAt: number): number {
 }
 
 function isTransientUiMutation(mutation: MutationRecord): boolean {
-  const isUi = (node: Node) => { const element = node instanceof Element ? node : node.parentElement; return !!element?.closest("#glossa-overlay, [data-glossa-duplicate-card-prompt], #glossa-duplicate-card-style"); };
+  const isUi = (node: Node) => { const element = node instanceof Element ? node : node.parentElement; return !!element?.closest("#glossa-overlay"); };
   if (isUi(mutation.target)) return true;
   const changed = [...mutation.addedNodes, ...mutation.removedNodes];
   return changed.length > 0 && changed.every(isUi);

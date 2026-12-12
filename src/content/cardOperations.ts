@@ -13,7 +13,7 @@ interface CardOperationDependencies {
   document: Document;
   overlay: GlossOverlay;
   request(message: ContentToBackgroundMessage): Promise<BackgroundResponseMessage>;
-  prompt(input: { surface: string; timeoutMs: number }): Promise<boolean>;
+  prompt(input: { surface: string; timeoutMs: number; anchor?: HTMLElement }): Promise<boolean>;
   cancelPrompt(): void;
   onError(error: unknown): void;
   errorMessage(error: unknown): string;
@@ -60,7 +60,11 @@ export function createCardOperations(dependencies: CardOperationDependencies) {
         if (!valid(operation)) return;
         if (response.type !== 'word.card.duplicate') { finish(operation, response); return; }
         operation.state = { phase: 'confirming' };
-        const confirmed = await dependencies.prompt({ surface: response.payload.surface, timeoutMs: response.payload.promptMs });
+        const anchor = registry.handlesFor(token.id)?.wrapper;
+        const confirmed = await dependencies.prompt({
+          surface: response.payload.surface, timeoutMs: response.payload.promptMs,
+          ...(anchor && { anchor })
+        });
         if (!valid(operation)) return;
         if (!confirmed) { dependencies.overlay.applyCardFeedback({ tokenId: token.id, feedback: 'card-cancelled' }); remove(operation); return; }
         operation.state = { phase: 'submittingDuplicate' };
@@ -73,6 +77,9 @@ export function createCardOperations(dependencies: CardOperationDependencies) {
       }
     },
     replay(token: ScannedToken): void { const operation = operations.get(token.id); if (operation) present(operation, token); },
+    prune(): void {
+      for (const operation of operations.values()) valid(operation);
+    },
     cancelAll(): void {
       for (const operation of operations.values()) { dependencies.overlay.applyCardFeedback({ tokenId: operation.token.id, feedback: 'card-cancelled' }); operation.state = { phase: 'cancelled' }; }
       operations.clear(); dependencies.cancelPrompt();

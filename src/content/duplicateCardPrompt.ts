@@ -1,136 +1,146 @@
-import GLOSSA_THEME from "../shared/theme.json";
-const duplicatePromptResolvers = new WeakMap<Document, (confirmed: boolean) => void>();
+import { isDarkSurface } from "./pageTheme";
 
-export function promptDuplicateCardCreation(doc: Document, input: { surface: string; timeoutMs: number }): Promise<boolean> {
-  cancelDuplicateCardPrompt(doc);
-  return new Promise((resolve) => {
-    const previousFocus = doc.activeElement;
-    const prompt = doc.createElement("div");
+export const duplicatePromptStyle = `
+  .duplicate-card {
+    display: grid;
+    position: fixed;
+    z-index: 1;
+    top: max(16px, env(safe-area-inset-top));
+    right: max(16px, env(safe-area-inset-right));
+    box-sizing: border-box;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 10px;
+    width: min(440px, calc(100vw - 32px));
+    max-height: calc(100dvh - 32px);
+    padding: 16px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid #c9c1ae;
+    border-radius: 6px;
+    background: #fffdf6;
+    color: #211f1a;
+    font: 500 14px/1.45 system-ui, sans-serif;
+    direction: ltr;
+    box-shadow: 0 10px 35px #1f180f26, 0 2px 6px #1f180f12;
+    pointer-events: auto;
+  }
+  .duplicate-card.dark {
+    color-scheme: dark;
+    background: #282923;
+    color: #faf5e7;
+    border-color: #6a675c;
+  }
+  .duplicate-card span { min-width: 0; overflow-wrap: anywhere; }
+  .duplicate-card strong {
+    display: block;
+    margin-bottom: 3px;
+    font: italic 600 20px/1.18 Georgia, serif;
+  }
+  .duplicate-card button {
+    padding: 0 12px;
+    min-height: 38px;
+    border: 1px solid #9a9280;
+    border-radius: 3px;
+    color: inherit;
+    background: transparent;
+    font: 600 14px/1.3 system-ui, sans-serif;
+    cursor: pointer;
+  }
+  .duplicate-card .create { background: #ad401f; border-color: #ad401f; color: #fff; }
+  .duplicate-card button:hover { background: #92876a24; }
+  .duplicate-card .create:hover { background: #923217; }
+  .duplicate-card button:focus-visible { outline: 2px solid #b8791f; outline-offset: 2px; }
+  .duplicate-card.dark button:focus-visible { outline-color: #e7b26a; }
+  @media (max-width: 480px) {
+    .duplicate-card { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .duplicate-card span { grid-column: 1 / -1; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .duplicate-card::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto;
+      height: 2px;
+      background: #cb5f37;
+      transform-origin: left;
+      animation: countdown var(--prompt-duration) linear forwards;
+    }
+    @keyframes countdown { to { transform: scaleX(0); } }
+  }
+`;
+
+export function createDuplicateCardPrompt(shadow: ShadowRoot) {
+  const doc = shadow.ownerDocument;
+  let cancelPending: (() => void) | undefined;
+  const cancel = () => cancelPending?.();
+  function open(input: { surface: string; timeoutMs: number; anchor?: HTMLElement }): Promise<boolean> {
+    cancel();
+    let previous = doc.activeElement;
+    while (previous?.shadowRoot?.activeElement) previous = previous.shadowRoot.activeElement;
+    const prompt = doc.createElement("section");
+    prompt.className = "duplicate-card";
+    prompt.classList.toggle("dark", isDarkSurface(input.anchor ?? doc.body ?? doc.documentElement));
+    prompt.lang = "zh-CN";
     prompt.dataset.glossaOwned = "1";
     prompt.dataset.glossaDuplicateCardPrompt = "1";
     prompt.setAttribute("role", "dialog");
     prompt.setAttribute("aria-label", "再次加入 Anki");
-    prompt.style.cssText = [
-      "position:fixed",
-      "top:20px",
-      "right:20px",
-      "z-index:2147483647",
-      "display:grid",
-      "grid-template-columns:minmax(0,1fr) auto auto",
-      "align-items:center",
-      "gap:12px",
-      "max-width:min(440px,calc(100vw - 40px))",
-      "padding:15px 16px",
-      "border:1px solid rgba(23,24,20,0.32)",
-      `border-top:2px solid ${GLOSSA_THEME.accent}`,
-      "border-radius:1px",
-      "background:rgba(250,248,241,0.98)",
-      "color:#171814",
-      "font:14px/1.4 ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif",
-      "box-shadow:0 20px 48px rgba(23,24,20,0.18)"
-    ].join(";");
-    const style = doc.createElement("style");
-    style.dataset.glossaOwned = "1";
-    style.textContent = `
-      [data-glossa-duplicate-card-prompt="1"] button:focus-visible {
-        outline: 3px solid rgba(227, 179, 77, 0.72);
-        outline-offset: 2px;
-      }
-      @media (max-width: 360px) {
-        [data-glossa-duplicate-card-prompt="1"] {
-          left: 12px !important;
-          top: 12px !important;
-          right: 12px !important;
-          grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-          gap: 10px !important;
-          max-width: none !important;
-          padding: 14px !important;
-        }
-        [data-glossa-duplicate-card-prompt="1"] > span {
-          grid-column: 1 / -1;
-        }
-        [data-glossa-duplicate-card-prompt="1"] > button {
-          width: 100%;
-          min-width: 0 !important;
-        }
-      }
-    `;
+    prompt.style.setProperty("--prompt-duration", input.timeoutMs + "ms");
+
     const text = doc.createElement("span");
-    text.id = "glossa-duplicate-card-prompt-description";
-    text.textContent = `${input.surface} 已经加入过 Anki，要再加一张卡片吗？`;
-    text.style.cssText = "min-width:0;overflow-wrap:anywhere;font-weight:650;letter-spacing:0.005em";
+    text.id = "duplicate-description";
+    const word = doc.createElement("strong");
+    word.lang = "en";
+    word.textContent = input.surface;
+    text.append(word, "已加入过 Anki，要再加一张吗？");
     prompt.setAttribute("aria-describedby", text.id);
     const confirm = doc.createElement("button");
     confirm.type = "button";
+    confirm.className = "create";
     confirm.textContent = "再加一张";
-    confirm.setAttribute("aria-label", "再加一张");
-    const cancel = doc.createElement("button");
-    cancel.type = "button";
-    cancel.textContent = "取消";
-    cancel.setAttribute("aria-label", "取消加入 Anki");
-    confirm.style.cssText = [
-      "min-width:88px",
-      "height:36px",
-      `border:1px solid ${GLOSSA_THEME.accent}`,
-      "border-radius:2px",
-      `background:${GLOSSA_THEME.accent}`,
-      "color:#fffaf2",
-      "font:740 14px/1 ui-sans-serif,system-ui",
-      "box-shadow:0 7px 16px rgba(200,71,36,0.17)",
-      "cursor:pointer"
-    ].join(";");
-    cancel.style.cssText = [
-      "min-width:54px",
-      "height:36px",
-      "border:1px solid rgba(23,24,20,0.32)",
-      "border-radius:2px",
-      "background:transparent",
-      "color:#171814",
-      "font:740 14px/1 ui-sans-serif,system-ui",
-      "cursor:pointer"
-    ].join(";");
-    prompt.append(style, text, confirm, cancel);
-    let settled = false;
-    let timer: ReturnType<typeof globalThis.setTimeout> | undefined;
-    const finish = (confirmed: boolean): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      if (timer !== undefined) {
+    const dismiss = doc.createElement("button");
+    dismiss.type = "button";
+    dismiss.textContent = "取消";
+    dismiss.setAttribute("aria-label", "取消加入 Anki");
+    prompt.append(text, confirm, dismiss);
+
+    return new Promise(resolve => {
+      const events = new AbortController();
+      const timer = globalThis.setTimeout(() => finish(false), input.timeoutMs);
+      function finish(confirmed: boolean) {
+        if (events.signal.aborted) return;
+        events.abort();
         globalThis.clearTimeout(timer);
+        cancelPending = undefined;
+        const restoreFocus = prompt.contains(shadow.activeElement);
+        prompt.remove();
+        if (restoreFocus && previous instanceof HTMLElement && previous.isConnected && previous !== doc.body) {
+          previous.focus({ preventScroll: true });
+        }
+        resolve(confirmed);
       }
-      duplicatePromptResolvers.delete(doc);
-      const returnFocus = prompt.contains(doc.activeElement);
-      prompt.remove();
-      if (returnFocus && previousFocus instanceof HTMLElement && previousFocus.isConnected && previousFocus !== doc.body) {
-        previousFocus.focus({ preventScroll: true });
-      }
-      resolve(confirmed);
-    };
-    // The configured timeout resolves through the same safe cancel path as Escape and the cancel button.
-    timer = globalThis.setTimeout(() => finish(false), input.timeoutMs);
-    duplicatePromptResolvers.set(doc, finish);
-    confirm.addEventListener("click", () => finish(true), { once: true });
-    cancel.addEventListener("click", () => finish(false), { once: true });
-    prompt.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
+      cancelPending = () => finish(false);
+      const options = { signal: events.signal };
+      confirm.addEventListener("click", () => finish(true), options);
+      dismiss.addEventListener("click", cancel, options);
+      prompt.addEventListener("keydown", event => {
+        if (event.key !== "Escape") return;
         event.preventDefault();
         event.stopPropagation();
         finish(false);
+      }, options);
+      shadow.append(prompt);
+      if (input.anchor?.isConnected) {
+        const box = prompt.getBoundingClientRect();
+        const word = input.anchor.getBoundingClientRect();
+        if (word.left < box.right && word.right > box.left && word.top < box.bottom
+            && word.bottom + box.height + 28 < doc.defaultView!.innerHeight) {
+          prompt.style.top = word.bottom + 12 + "px";
+        }
       }
+      confirm.focus({ preventScroll: true });
     });
-    (doc.body ?? doc.documentElement).append(prompt);
-    confirm.focus({ preventScroll: true });
-  });
-}
-
-export function cancelDuplicateCardPrompt(doc: Document): void {
-  const resolver = duplicatePromptResolvers.get(doc);
-  if (resolver) {
-    resolver(false);
-    return;
   }
-  doc.querySelector("[data-glossa-duplicate-card-prompt]")?.remove();
+  return { open, cancel };
 }
-

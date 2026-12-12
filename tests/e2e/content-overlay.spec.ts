@@ -1156,7 +1156,11 @@ test("content bundle shows card loading feedback before creation finishes", asyn
 });
 
 test("content bundle asks before creating another card for a carded word", async ({ page }, testInfo) => {
-  await page.setContent("<main><p id=\"target\" tabindex=\"0\">Create archive card.</p></main>");
+  await page.setContent(`<style>
+    button, [role=dialog] { display: none !important; pointer-events: none !important; }
+    span { width: 1px !important; overflow: hidden !important; }
+    body { background: #171814; color: #fff; }
+  </style><main><p id="target" tabindex="0">Create archive card.</p></main>`);
   await installChromeRuntime(page, {
     shortcutKey: "Alt",
     autoTranslateEnabled: false,
@@ -1201,6 +1205,7 @@ test("content bundle asks before creating another card for a carded word", async
   await expect(page.locator("[data-glossa-duplicate-card-prompt]")).toBeVisible();
   await expect(page.locator("[data-glossa-duplicate-card-prompt]")).not.toHaveAttribute("aria-modal", "true");
   await expect(page.getByRole("button", { name: "再加一张" })).toBeFocused();
+  await expect(page.getByRole("dialog", { name: "再次加入 Anki" })).toHaveCSS("color-scheme", "dark");
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "取消加入 Anki" })).toBeFocused();
   await page.keyboard.press("Tab");
@@ -1239,6 +1244,8 @@ test("content bundle asks before creating another card for a carded word", async
   await expect(page.locator('html')).toHaveAttribute('data-glossa-selecting', 'true');
   const promptRect = await page.locator('[data-glossa-duplicate-card-prompt]').boundingBox();
   const noteRect = await page.locator('#glossa-overlay .selection-note').boundingBox();
+  const selectedWord = await page.locator('[data-glossa-surface="archive"]').boundingBox();
+  expect(selectedWord!.y + selectedWord!.height).toBeLessThan(promptRect!.y);
   expect(promptRect && noteRect && promptRect.width > 0 && noteRect.width > 0 && promptRect.height > 0 && noteRect.height > 0 && promptRect.y + promptRect.height < noteRect.y).toBe(true);
   await expect(page.locator('#glossa-overlay .selection-note')).toHaveCSS('opacity', '1');
   await page.screenshot({ path: testInfo.outputPath('reading-duplicate-selection-320.png') });
@@ -1339,7 +1346,9 @@ test("content bundle cancels the active duplicate prompt when a new one opens", 
   await page.keyboard.up("Alt");
 
   await expect(page.locator("[data-glossa-duplicate-card-prompt]")).toContainText("submit");
-  expect(await page.evaluate(() => document.querySelectorAll("[data-glossa-feedback=\"card-pending\"]").length)).toBe(1);
+  await page.locator("#second").evaluate(row => { row.textContent = "different"; });
+  await expect(page.locator("[data-glossa-duplicate-card-prompt]")).toHaveCount(0, { timeout: 1000 });
+  expect(await page.evaluate(() => document.querySelectorAll("[data-glossa-feedback=\"card-pending\"]").length)).toBe(0);
   expect(await page.evaluate(() => (Reflect.get(window, "__duplicateMessages") as unknown[]).length)).toBe(2);
 });
 
