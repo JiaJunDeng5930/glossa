@@ -78,6 +78,18 @@ const local = {
   }
 };
 
+// In this preview, opening the popup replaces the article in the same tab.
+// Snapshot the reader's live state on departure, including keyboard changes.
+if (reading) {
+  window.addEventListener("pagehide", () => {
+    content.send({ type: "glossa.getTranslationState" }, {}, response => {
+      if (response && typeof response === "object" && "enabled" in response && typeof response.enabled === "boolean") {
+        sessionStorage.setItem("preview.active", String(response.enabled));
+      }
+    });
+  });
+}
+
 const tabs = {
   async query() { return [{ id: 1, status: "complete", url: location.origin + article }]; },
   async sendMessage(_tab: number, message: { type: string; enabled?: boolean }) {

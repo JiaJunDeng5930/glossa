@@ -15,7 +15,6 @@ if (settings.type === "settings.response") {
   document.querySelector("#card-key")!.textContent = settings.payload.settings.shortcutKey;
 }
 toggle.disabled = false;
-toggle.addEventListener("click", async () => {
-  const response = await chrome.tabs.sendMessage(1, { type: "glossa.toggleTranslationState" });
-  if (response?.ok) sessionStorage.setItem("preview.active", String(response.enabled));
+toggle.addEventListener("click", () => {
+  void chrome.tabs.sendMessage(1, { type: "glossa.toggleTranslationState" });
 });
