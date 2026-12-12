@@ -1,5 +1,5 @@
 import { occurrencesFor } from "./occurrence";
-import { isReadableElement, yieldToPage, type ReadingPolicy } from "./readability";
+import { isReadableElement, isReadableText, yieldToPage, type ReadingPolicy } from "./readability";
 import { passages, type Passage } from "./sentences";
 
 const BOUNDARIES = "p,li,blockquote,dd,dt,figcaption,caption,td,th,h1,h2,h3,h4,h5,h6,main,section,article,aside,nav,header,footer,address,div,body,button,summary,[role=button]";
@@ -29,6 +29,13 @@ function* readBlock(boundary: Node, policy: ReadingPolicy) {
     const node = stack.pop()!;
     if (node.nextSibling) stack.push(node.nextSibling);
     if (node instanceof Text) {
+      // A component can mask direct text in its slot. The light DOM walk
+      // above never visits the element that controls its actual appearance.
+      if (node.parentElement?.shadowRoot && !isReadableText(node, policy)) {
+        text += " ";
+        yield;
+        continue;
+      }
       positions.set(node, text.length);
       const data = node.data;
       if (/[\r\n]/.test(data)) {
