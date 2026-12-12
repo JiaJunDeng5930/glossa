@@ -1982,7 +1982,7 @@ test("content bundle lays out inline glosses without label or source overlap", a
     label: getComputedStyle(wrapper.querySelector<HTMLElement>("[data-glossa-token-label]")!).fontWeight,
     widthProbe: getComputedStyle(wrapper.querySelector<HTMLElement>("[data-glossa-token-width]")!).fontWeight
   }));
-  expect(fontWeights).toEqual({ label: "750", widthProbe: "750" });
+  expect(fontWeights).toEqual({ label: "600", widthProbe: "600" });
   for (const item of [first, second]) {
     expect(Math.abs(item.label.centerX - item.surface.centerX)).toBeLessThan(0.5);
     expect(item.label.bottom).toBeLessThanOrEqual(item.surface.top);
@@ -2907,4 +2907,38 @@ test("keeps pace with a continuously changing feed and reused rows", async ({ pa
   await pressTranslationShortcut(page);
   await expect(page.locator("article")).toHaveText("Replacement narrative here.");
   await expect(page.locator("article [data-glossa-token]")).toHaveCount(0);
+});
+
+test("preserves article text, type and structure inside a dark site with aggressive span styles", async ({ page }) => {
+  const sentence = "We archive remarkable stories.";
+  await installReadingPage(page, `<style>
+    body { background: #18191e; color: #fafafa; }
+    article span, article button, article ruby { display: none !important; }
+    article p { font: italic 22px/2 Georgia; letter-spacing: .2px; }
+    .flex { display: flex; gap: 12px }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; }
+    .clip { width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  </style><article>
+    <section class="flex" id="direct">Interdependent components.</section>
+    <section class="grid"><p>${sentence}</p><div class="clip">Intentionally clipped title</div></section>
+    <code>import framework from "dictionary"</code>
+  </article>`);
+  const word = page.locator('article p [data-glossa-surface="archive"]');
+  await expect(word).toBeVisible();
+  await expect(word.locator("[data-glossa-token-surface]")).toHaveCSS("font-style", "italic");
+  await expect(word.locator("[data-glossa-token-surface]")).toHaveCSS("color", "rgb(250, 250, 250)");
+  await expect(word.locator("[data-glossa-token-label]")).toHaveCSS("font-style", "normal");
+  await expect(page.locator("#direct [data-glossa-token],.clip [data-glossa-token],code [data-glossa-token]")).toHaveCount(0);
+  expect(await page.locator("article p").evaluate(node => {
+    const selection = window.getSelection()!;
+    selection.selectAllChildren(node);
+    return selection.toString();
+  })).toBe(sentence);
+  await page.emulateMedia({ media: "print" });
+  await expect(word.locator("[data-glossa-token-label]")).toBeHidden();
+  await page.emulateMedia({ media: "screen" });
+  await expect(word.locator("[data-glossa-token-label]")).toBeVisible();
+  await page.locator("article p").evaluate(element => element.setAttribute("contenteditable", "true"));
+  await expect(page.locator("article p [data-glossa-token]")).toHaveCount(0);
+  await expect(page.locator("article p")).toHaveText(sentence);
 });

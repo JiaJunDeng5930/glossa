@@ -37,6 +37,7 @@ export function composedParent(node: Node): Element | null {
 
 export function isReadableText(node: Text, policy: ReadingPolicy = "selection", cache?: WeakMap<Element, boolean>): boolean {
   if (!node.isConnected || node.ownerDocument.designMode === "on") return false;
+  if (policy === "automatic" && !supportsInlineLayout(node)) return false;
   const ancestors: Element[] = [];
   let readable = true;
   for (let element = composedParent(node); element; element = composedParent(element)) {
@@ -47,6 +48,23 @@ export function isReadableText(node: Text, policy: ReadingPolicy = "selection", 
   }
   if (cache) for (const element of ancestors) cache.set(element, readable);
   return readable;
+}
+
+// Splitting a bare text node in a flex/grid container turns every fragment
+// into a separate layout item. A nested paragraph is an independent line box.
+function supportsInlineLayout(node: Text): boolean {
+  const view = node.ownerDocument.defaultView;
+  if (!view) return true;
+  for (let element = composedParent(node); element; element = composedParent(element)) {
+    if (element.hasAttribute("data-glossa-owned")) continue;
+    const style = view.getComputedStyle(element);
+    if (style.display === "contents") continue;
+    if (/^(?:inline-)?(?:flex|grid)$/.test(style.display)) return false;
+    if (style.textOverflow === "ellipsis" && style.whiteSpace === "nowrap") return false;
+    if (style.webkitLineClamp && style.webkitLineClamp !== "none") return false;
+    return style.writingMode !== "vertical-rl" && style.writingMode !== "vertical-lr";
+  }
+  return true;
 }
 
 export function isEditing(event: Event): boolean {

@@ -25,6 +25,7 @@ export class OccurrenceRegistry {
   private mutationObserver: MutationObserver;
   private roots = new WeakSet<Node>();
   private sourceRevision = 0;
+  private geometryRevisions = new WeakMap<ScannedToken, number>();
   private verifiedRevisions = new WeakMap<ScannedToken, number>();
   private contextResolvers = new Map<ReadingPolicy, ReturnType<typeof createSentenceContextResolver>>();
   constructor(private doc: Document) {
@@ -105,7 +106,12 @@ export class OccurrenceRegistry {
     if (!id) { id = `occurrence:${++this.sequence}`; slice.source.occurrences.set(key, id); }
     return id;
   }
-  register(token: ScannedToken): ScannedToken {
+  // Reads in discovery are reusable until the page changes. Our own labels
+  // move line boxes but do not invalidate the frozen set of visible ranges.
+  hasCurrentGeometry(token: ScannedToken): boolean {
+    return this.geometryRevisions.get(token) === this.sourceRevision;
+  }
+  register(token: ScannedToken, visible = false): ScannedToken {
     if (this.verifiedRevisions.has(token)) return token;
     this.invalidateContexts(this.mutationObserver.takeRecords());
     this.slice(token.textNode, 0, token.textNode.length);
@@ -115,6 +121,7 @@ export class OccurrenceRegistry {
       token.sourceFingerprint = fingerprint(current.text, current.start, current.end);
     }
     this.verifiedRevisions.set(token, this.sourceRevision);
+    if (visible) this.geometryRevisions.set(token, this.sourceRevision);
     return Object.freeze(token);
   }
   token(id: string): ScannedToken | undefined { return this.tokens.get(id); }

@@ -196,7 +196,7 @@ export async function scanDocumentTextInChunks(
         scanVersion,
         ...(forceRefresh ? { forceRefresh: true } : {})
       };
-      registry.register(token);
+      registry.register(token, probe !== undefined);
       appendToken(token);
       chunkTokens.push(token);
       lemmaCounts.set(lemma, count + 1);

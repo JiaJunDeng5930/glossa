@@ -89,7 +89,8 @@ async function boot(): Promise<void> {
   const overlay = createGlossOverlay(document, settings?.appearance);
   let scanVersion = 0;
   let scanTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
-  let pageUrl = urlWithoutHash(location.href);
+  let lastHref = location.href;
+  let pageUrl = urlWithoutHash(lastHref);
   let stopped = false;
   const lifecycleCleanups: Array<() => void> = [];
   let autoTranslateEnabled = settings?.autoTranslateEnabled ?? false;
@@ -173,7 +174,9 @@ async function boot(): Promise<void> {
   };
 
   const synchronizeRouteState = (manualActivation = false): boolean => {
-    const routeUrl = urlWithoutHash(location.href);
+    if (lastHref === location.href) return false;
+    lastHref = location.href;
+    const routeUrl = urlWithoutHash(lastHref);
     if (routeUrl === pageUrl) {
       return false;
     }
@@ -717,7 +720,10 @@ async function boot(): Promise<void> {
     scrollRoots.clear();
   });
   addLifecycleEventListener(document, "scroll", onScroll, { passive: true, capture: true });
-  addLifecycleEventListener(window, "resize", () => scheduleScan("resize"), { passive: true });
+  addLifecycleEventListener(window, "resize", () => {
+    occurrencesFor(document).invalidate();
+    scheduleScan("resize");
+  }, { passive: true });
   addLifecycleEventListener(window, "pageshow", event => {
     if ((event as PageTransitionEvent).persisted) scheduleScan("restore");
   });
