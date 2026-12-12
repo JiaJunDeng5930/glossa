@@ -25,7 +25,7 @@
           <div class="step-copy">
             <p class="document-label">欢迎使用 Glossa</p>
             <h1 id="smart-heading">看一眼释义，<br><span>接着读下去。</span></h1>
-            <p>中文释义会出现在生词上方，熟悉的词保留原样。按 <kbd data-translate-key>Alt + G</kbd> 试试在原文和标注之间切换。</p>
+            <p>生词上方有中文释义。按 <kbd data-translate-key>Alt + G</kbd> 切换原文和标注。</p>
             <p class="field-help" id="reading-mode"></p>
           </div>
           <article class="sheet" aria-label="试读">
@@ -34,7 +34,7 @@
               <button type="button" class="toggle-sample" data-sample="opening" aria-controls="opening">显示原文</button>
             </div>
             <img class="coast" src="../assets/lighthouse.webp" alt="落日下的海湾和灯塔" width="1314" height="438">
-            <p class="passage" id="opening" lang="en">At <span data-meaning="黄昏">dusk</span>, a pale <span data-meaning="光束">beam</span> of light crosses the bay. From the shore, we watch a <span data-meaning="帆船">sailboat</span> pass the <span data-meaning="灯塔">lighthouse</span> and slowly fade from view.</p>
+            <p class="passage" id="opening" lang="en">At <span data-meaning="黄昏">dusk</span>, a <span data-meaning="光束">beam</span> from the <span data-meaning="灯塔">lighthouse</span> guides a <span data-meaning="帆船">sailboat</span> home.</p>
           </article>
         </section>
 
@@ -42,7 +42,7 @@
           <div class="step-copy">
             <p class="document-label">网页阅读</p>
             <h1 id="translation-heading">随时回到原文</h1>
-            <p>打开英文网页，点击工具栏里的 Glossa，选择「翻译本页」。再按一次 <kbd data-translate-key>Alt + G</kbd> 就能收起释义。</p>
+            <p>在英文网页上，点击工具栏里的 Glossa，选择「翻译本页」。按 <kbd data-translate-key>Alt + G</kbd> 就能收起释义。</p>
             <p class="field-help">如果看不到图标，打开 Chrome 工具栏的「扩展程序」，将 Glossa 固定到工具栏。</p>
           </div>
           <article class="sheet" aria-label="翻译本页预览">
@@ -51,7 +51,7 @@
               <button type="button" class="toggle-sample" data-sample="translation-sample" aria-controls="translation-sample">显示标注</button>
             </div>
             <p class="passage" id="translation-sample" lang="en">The last light begins to <span data-meaning="消退">fade</span>. A <span data-meaning="微光">glimmer</span> on the <span data-meaning="地平线">horizon</span> tells us the boat is still there.</p>
-            <p class="sample-note">现在按 <kbd data-translate-key>Alt + G</kbd>，或用上方按钮试一试。</p>
+            <p class="sample-note">安装前已经打开的网页，请先刷新一次。</p>
           </article>
         </section>
 
@@ -79,8 +79,8 @@
           <div class="step-copy">
             <p class="document-label">词汇水平</p>
             <h1 id="word-list-heading">哪些词不用标？</h1>
-            <p>选一本你已经熟悉的词表。Glossa 会跳过表里的词，也会记住之前给你标过的词。</p>
-            <p class="field-help">刚加入 Anki 的词会继续显示几天。你可以在设置里调整天数、管理已掌握的词。</p>
+            <p>选择你熟悉的词表。Glossa 会跳过表里的词和你读过的词。</p>
+            <p class="field-help">刚加入 Anki 的词会继续标注几天，时长可以在设置里调整。</p>
           </div>
           <article class="sheet">
             <label>基础词表<select name="knownWordList"></select></label>
@@ -93,12 +93,12 @@
           <div class="step-copy">
             <p class="document-label">阅读外观</p>
             <h1 id="appearance-heading">调到读着舒服</h1>
-            <p>先看上方的中文是否清晰，再试试字号和底色。下方两种标记分别表示制卡成功和失败。</p>
+            <p>试着调整字号和底色，看看释义能否一眼读清。制卡成功会出现 ✓，失败时会出现 ×。</p>
           </div>
           <div class="sheet settings-form">
             <div id="gloss-preview" class="gloss-preview" aria-label="释义样式预览">
               <p class="passage" lang="en">A <span data-meaning="帆船">sailboat</span> came into the <span data-meaning="港口">harbor</span>.</p>
-              <p class="feedback-sample" lang="en"><span data-meaning="✓ 灯塔" data-feedback="card-success">lighthouse</span> <span data-meaning="× 光束" data-feedback="card-error">beam</span></p>
+              <p class="feedback-sample" lang="en"><span data-meaning="✓ 灯塔" data-feedback="card-success">lighthouse</span> <span data-meaning="× 月光" data-feedback="card-error">moonlight</span></p>
             </div>
             <label>字体
               <select name="glossFontFamily">
@@ -125,7 +125,7 @@
           <div class="step-copy">
             <p class="document-label">翻译来源</p>
             <h1 id="ai-heading">选择翻译方式</h1>
-            <p>本地词典可以直接用。需要根据语境选词义时，可以改用在线服务并测试连接。</p>
+            <p>本地词典可以直接使用。想用在线服务，请先选择翻译方式并测试连接。</p>
             <p class="field-help">在线翻译会把待查的单词和所在句子发给你选择的服务。</p>
           </div>
           <div class="sheet settings-form">
@@ -136,7 +136,7 @@
                 <option value="dictionary-jev">Jev（从词典中选择释义）</option>
               </select>
             </label>
-            <p class="field-help" data-local-settings hidden>无需密钥。展开标注可查看其他词义。制卡时，正面保留原句，背面显示中文释义。</p>
+            <p class="field-help" data-local-settings hidden>遇到多义词，点开中文标注就能选出这句话里的意思。制卡时会保留原句和你选的释义。</p>
             <div data-dictionary-settings hidden>
               <label class="wide">Jev 接口地址<input name="jevEndpoint" type="url" autocomplete="off"></label>
               <label class="wide">Jev API Key<input name="jevApiKey" type="password" autocomplete="off"></label>
@@ -150,7 +150,7 @@
               </label>
             </div>
             <div data-onboarding-llm-settings>
-              <p class="field-help">普通 AI 还会生成 Anki 卡片。使用 Jev 翻译时，测试 Jev 连接即可继续。</p>
+              <p class="field-help">在线模式下，普通 AI 也会生成 Anki 卡片。</p>
               <label>AI 服务<select name="provider"></select></label>
               <label>模型<input name="modelVersion" autocomplete="off"></label>
               <label class="wide">AI 接口地址<input name="aiEndpoint" type="url" autocomplete="off"></label>
@@ -187,7 +187,7 @@
             <p class="document-label">准备好了</p>
             <h1 id="finish-heading">读你的第一篇吧。</h1>
             <p>回到英文网页，按 <kbd data-translate-key>Alt + G</kbd>，或点击扩展图标，选择「翻译本页」。</p>
-            <p class="field-help">以后可以从扩展弹窗打开设置，调整词表、外观和快捷键。</p>
+            <p class="field-help">如果是安装前已经打开的网页，请先刷新一次。</p>
           </div>
           <article class="sheet">
             <img class="coast" src="../assets/lighthouse.webp" alt="" width="1314" height="438">
@@ -204,8 +204,8 @@
           <div class="footer-actions">
             <button id="back" class="text-action" type="button" hidden>返回</button>
             <button id="skip-anki" class="secondary-action" type="button" hidden>跳过 Anki</button>
-            <button id="quick-start" class="secondary-action" type="button" disabled>直接开始阅读</button>
-            <button id="continue" class="primary-action" type="button" data-action="next">逐步设置</button>
+            <button id="continue" class="secondary-action" type="button" data-action="next">逐步设置</button>
+            <button id="quick-start" class="primary-action" type="button" disabled>直接开始阅读</button>
           </div>
         </footer>
       </form>

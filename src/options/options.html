@@ -53,7 +53,7 @@
             </div>
             <div class="preference">
               <label class="preference-line">
-                <span>基础词表<span class="field-help">词表中的单词不会显示释义。</span></span>
+                <span>基础词表<span class="field-help">跳过熟悉的词和常见变形，刚制卡的词仍会标注。</span></span>
                 <select name="knownWordList"></select>
               </label>
             </div>
@@ -90,7 +90,7 @@
             <div class="preference-line">
               <div>
                 <p id="known-words-summary">正在读取词汇数量…</p>
-                <p class="field-help">读过释义的词会记在这里。移除一个词，就能再次看到它的释义。</p>
+                <p class="field-help">读过释义的词会记在这里。移除后可以重新标注，基础词表中的词仍会跳过。</p>
               </div>
               <button id="open-known-words" class="secondary-action" type="button">管理词汇</button>
             </div>
@@ -125,7 +125,7 @@
                   <button type="button" aria-pressed="false" id="preview-dark">深色背景</button>
                 </div>
                 <p class="passage" lang="en">At <span data-meaning="黄昏">dusk</span>, a <span data-meaning="帆船">sailboat</span> glides into the <span data-meaning="港口">harbor</span>.</p>
-                <p class="feedback-sample" lang="en"><span data-meaning="✓ 灯塔" data-feedback="card-success">lighthouse</span> <span data-meaning="× 光束" data-feedback="card-error">beam</span></p>
+                <p class="feedback-sample" lang="en"><span data-meaning="✓ 灯塔" data-feedback="card-success">lighthouse</span> <span data-meaning="× 月光" data-feedback="card-error">moonlight</span></p>
                 <output id="contrast-status" role="status"></output>
               </div>
             </div>
@@ -140,7 +140,7 @@
                 <option value="dictionary-jev">词典 + Jev</option>
               </select>
             </label>
-            <p class="field-help translation-help" data-local-settings hidden>使用设备上的词典，不需要密钥。点开标注可查看更多词义。制卡时会保留原句和词典释义。</p>
+            <p class="field-help translation-help" data-local-settings hidden>无需密钥。遇到多义词，点开中文标注就能选出这句话里的意思。制卡时会保留原句和你选的释义。</p>
             <p class="field-help translation-help" data-online-settings>在线服务会收到待查的单词和所在句子。选择本地词典可以离线阅读。</p>
             <div class="field-grid" data-dictionary-settings hidden>
               <p class="field-help wide">Jev 从词典里选择符合原句的释义。未收录的词可以交给普通 AI 翻译。</p>

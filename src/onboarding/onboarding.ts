@@ -217,6 +217,8 @@ function showStep(index: number): void {
   const finish = currentStepId() === "finish";
   continueButton.textContent = finish ? "返回网页" : index === 0 ? "逐步设置" : "继续";
   continueButton.dataset.action = finish ? "finish" : "next";
+  continueButton.classList.toggle("primary-action", index !== 0);
+  continueButton.classList.toggle("secondary-action", index === 0);
   quickStart.hidden = index !== 0;
   steps[index]!.scrollTop = 0;
   if (draft && currentStepId() === "word-list") void lessons.previewWordList(draft.value.knownWordList);
