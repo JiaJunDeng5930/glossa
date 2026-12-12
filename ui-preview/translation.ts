@@ -1,20 +1,21 @@
-import { createGlossOverlay } from '../src/content/overlay';
-import { scanDocumentTextInChunks } from '../src/content/scanner';
-import { promptDuplicateCardCreation } from '../src/content/duplicateCardPrompt';
-const overlay = createGlossOverlay(document);
-await scanDocumentTextInChunks(document, new Set(), {}, (chunk) => {
-  for (const token of chunk.tokens) {
-    const base = { scanId: 'preview', tokenId: token.id };
-    if (token.surface === 'distributed' || token.surface === 'nuanced') {
-      overlay.applyTokenOutcome(token, { ...base, status: 'ready', item: { tokenId: token.id, targetText: token.surface, display: token.surface === 'distributed' ? '分布式' : '细致' } }, token.scanVersion);
-      if (token.surface === 'nuanced') overlay.applyCardFeedback({ tokenId: token.id, feedback: 'card-success' });
-    } else if (token.surface === 'pending') {
-      overlay.applyTokenOutcome(token, { ...base, status: 'pending' }, token.scanVersion);
-      overlay.applyCardFeedback({ tokenId: token.id, feedback: 'card-pending' });
-    } else if (token.surface === 'unavailable') {
-      overlay.applyTokenOutcome(token, { ...base, status: 'error', error: { reason: 'network', message: 'Preview service unavailable', service: 'ai' } }, token.scanVersion);
-    }
-  }
+import { createContentMessage } from "../src/shared/messages";
+import { sendRuntimeRequest } from "../src/shared/runtimeClient";
+
+const toggle = document.querySelector<HTMLButtonElement>("#switch")!;
+const theme = document.querySelector<HTMLButtonElement>("#theme")!;
+theme.addEventListener("click", () => {
+  const dark = document.body.classList.toggle("dark");
+  theme.setAttribute("aria-pressed", String(dark));
+  theme.textContent = dark ? "浅色背景" : "深色背景";
 });
-overlay.setSelectionMode(true);
-void promptDuplicateCardCreation(document, { surface: 'archive', timeoutMs: 2_000_000_000 });
+
+const settings = await sendRuntimeRequest(createContentMessage("settings.get", {}));
+if (settings.type === "settings.response") {
+  document.querySelector("#key")!.textContent = settings.payload.settings.translateShortcutKey;
+  document.querySelector("#card-key")!.textContent = settings.payload.settings.shortcutKey;
+}
+toggle.disabled = false;
+toggle.addEventListener("click", async () => {
+  const response = await chrome.tabs.sendMessage(1, { type: "glossa.toggleTranslationState" });
+  if (response?.ok) sessionStorage.setItem("preview.active", String(response.enabled));
+});

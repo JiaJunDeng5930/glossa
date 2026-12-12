@@ -153,6 +153,8 @@ npm run preview:ui
 npm run verify
 ```
 
+运行 `npm run preview:ui` 后，打开 [试读页](http://127.0.0.1:4173/) 即可试用标注、切换深浅背景，再从页顶进入设置、弹窗或使用指南。预览加载构建后的扩展代码，使用本地词典。AI 连接和 Anki 写入由预览环境模拟，请勿填写真实密钥。词汇和制卡练习只影响这个本地预览站点。
+
 后台、页面和引导的开发入口见各自的模块 README；跨模块的设计原因见 [ADR-0001](docs/adr/0001-async-ownership-and-contracts.md)。
 
 ## License

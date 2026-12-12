@@ -3,20 +3,34 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Glossa 翻译显示效果</title>
+    <title>守灯人的夜晚 · Glossa 试读</title>
     <link rel="stylesheet" href="/assets/theme.css">
+    <link rel="stylesheet" href="/assets/interface.css">
     <link rel="stylesheet" href="/ui-preview/preview.css">
   </head>
-  <body class="review-page translation-preview">
-    <main class="review-shell">
-      <section class="reader-frame" aria-label="翻译显示效果预览">
-        <article class="reader-article">
-          <p>A distributed reader often builds a nuanced model of the text before making a decision.</p>
-          <p>The page can keep pending items visible while the service returns results, then replace them with compact labels.</p>
-          <p>When a request fails, the source word remains in place and the badge becomes unavailable so the reading line keeps its layout.</p>
-        </article>
-      </section>
+  <body>
+    <nav aria-label="界面预览" translate="no">
+      <img src="/assets/logo.png" alt="Glossa">
+      <a href="/onboarding/onboarding.html">指南</a>
+      <a href="/options/options.html">设置</a>
+      <a href="/popup/popup.html">弹窗</a>
+    </nav>
+    <main>
+      <header translate="no">
+        <h1 lang="en">The night watch</h1>
+        <div class="controls">
+          <button type="button" id="switch" disabled>切换释义 <kbd id="key"></kbd></button>
+          <button type="button" id="theme" aria-pressed="false">深色背景</button>
+        </div>
+        <p>试读使用本地词典。点开标注查看其他词义，按住 <kbd id="card-key">Alt</kbd> 点单词练习制卡。预览不会连接外部服务。</p>
+      </header>
+      <img class="panorama" src="/assets/lighthouse.webp" alt="海岬上的灯塔照亮归港的帆船" width="1314" height="438">
+      <article lang="en">
+        <p>At dusk, the lighthouse keeper carries a small brass key up the stairs. He has climbed them for thirty years. In the dark he can still feel the shallow hollow in the middle of each step.</p>
+        <p>He wipes the salt from the glass. Beyond the harbor, a sailboat glides past the reef. For a few seconds its white sail catches the beam, and he sees a child on deck, waving.</p>
+        <p>He lifts one hand in reply. The child is too far away to see him, but he keeps it there until the sail disappears.</p>
+      </article>
     </main>
-    <script type="module" src="/ui-preview/.generated/translation.js"></script>
+    <script type="module" data-preview-entry="content" src="/ui-preview/.generated/chrome-mock.js"></script>
   </body>
 </html>
