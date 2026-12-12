@@ -18,8 +18,21 @@ describe("settings default overrides", () => {
     expect(settingsOverrides(settings)).toEqual({ anki: { deck: "Research" } });
   });
 
+  it("starts offline only when there is no saved record, and preserves a deliberate return to AI", () => {
+    const fresh = mergeStoredSettings(undefined);
+    expect(fresh.translation.mode).toBe("dictionary");
+    expect(mergeStoredSettings(settingsOverrides(fresh))).toEqual(fresh);
+    expect(mergeStoredSettings({ ai: { apiKey: "existing" } }).translation.mode).toBe("llm");
+    const switched = applySettingsPatch(fresh, { translation: { mode: "llm" } });
+    expect(mergeStoredSettings(settingsOverrides(switched)).translation.mode).toBe("llm");
+    expect(glossOutputSettingsChanged(fresh, applySettingsPatch(fresh, {
+      ai: { apiKey: "unused" }, jev: { model: "unused" }, translation: { fallbackToLlm: true }
+    }))).toBe(false);
+    expect(glossOutputSettingsChanged(fresh, switched)).toBe(true);
+  });
+
   it("identifies settings changes that can alter generated glosses", () => {
-    const current = mergeStoredSettings(undefined);
+    const current = mergeStoredSettings({});
     const outputChanges = [
       { ...current, promptVersion: "gloss-v2" },
       { ...current, modelVersion: "gpt-new" },

@@ -154,6 +154,14 @@ export async function launchExtensionFixture(options: {
         `--load-extension=${extensionPath}`
       ]
     });
+    if (process.env.GLOSSA_TRACE) {
+      context.on("console", async message => {
+        if (!message.text().startsWith("[glossa-trace]")) return;
+        const detail = await message.args()[1]?.jsonValue().catch(() => undefined);
+        console.log("[glossa-trace]", JSON.stringify(detail));
+      });
+      context.on("weberror", event => console.warn("Glossa page error", event.error().message));
+    }
     const worker = await waitForExtensionWorker(context);
     const extensionId = new URL(worker.url()).host;
     const extensionOrigin = `chrome-extension://${extensionId}`;

@@ -186,10 +186,12 @@
             <label>
                 翻译方式
                 <select name="translationMode">
+                  <option value="dictionary">本地词典（离线）</option>
                   <option value="llm">普通 AI</option>
                   <option value="dictionary-jev">Jev（从词典中选择释义）</option>
                 </select>
               </label>
+            <p class="field-help" data-local-settings hidden>无需密钥。直接显示词典中的常见释义，点开标注可查看其他词义。制卡会使用原句和词典释义。</p>
             <div class="translation-service-fields" data-dictionary-settings hidden>
               <label class="switch-field">
                   <span>词典未收录时使用普通 AI 翻译</span>

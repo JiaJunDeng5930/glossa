@@ -43,7 +43,7 @@ export const SETTINGS_RULES: Rules<GlossaSettings> = {
   learningWindowDays: number(1), glossCacheTtlMs: number(0, Infinity, true), knownWordList: choice(KNOWN_WORD_LIST_IDS), promptVersion: text, modelVersion: text,
   appearance: { textColor: color, backgroundColor: color, cardSuccessBackgroundColor: color, cardErrorBackgroundColor: color, backgroundOpacity: number(0.2, 1), fontFamily: text, fontSize: number(9,24) },
   prompts: { gloss: text, ankiCard: text },
-  translation: { mode: choice(["llm", "dictionary-jev"] as const), fallbackToLlm: { parse: v => typeof v === "boolean" ? v : invalid() } },
+  translation: { mode: choice(["dictionary", "llm", "dictionary-jev"] as const), fallbackToLlm: { parse: v => typeof v === "boolean" ? v : invalid() } },
   jev: { endpoint, apiKey: { parse: v => v === undefined || v === null ? undefined : typeof v === "string" ? v.trim() || undefined : invalid() }, model: text, requestTimeoutMs: number(1000) },
   ai: { provider: choice(AI_PROVIDERS), endpoint, apiKey: { parse: v => v === undefined || v === null ? undefined : typeof v === "string" ? v.trim() || undefined : invalid() }, reasoningEffort: choice(REASONING_EFFORTS), requestTimeoutMs: number(1000) },
   anki: { endpoint, deck: text, modelName: text, requestTimeoutMs: number(1000), duplicatePromptMs: number(1000) }
@@ -78,7 +78,11 @@ function defaultsFor(raw: unknown): GlossaSettings {
   return { ...DEFAULT_SETTINGS, ai: { ...DEFAULT_SETTINGS.ai, endpoint: defaultEndpointForProvider(provider) } };
 }
 export function normalizeSettings(raw: unknown): GlossaSettings { return walk(SETTINGS_RULES as Tree, raw, defaultsFor(raw) as unknown as Record<string,unknown>, "repair") as unknown as GlossaSettings; }
-export const mergeStoredSettings = normalizeSettings;
+export function mergeStoredSettings(raw: unknown): GlossaSettings {
+  // Previous installations saved only overrides, omitting the LLM mode. Even
+  // an empty saved object is a deliberate choice that must survive upgrades.
+  return normalizeSettings(raw === undefined ? { translation: { mode: "dictionary" } } : raw);
+}
 export function validateSettings(raw: unknown): GlossaSettings { return walk(SETTINGS_RULES as Tree, raw, {}, "full") as unknown as GlossaSettings; }
 export function validateSettingsPatch(raw: unknown): SettingsPatch { return walk(SETTINGS_RULES as Tree, raw, {}, "patch") as SettingsPatch; }
 export function applySettingsPatch(current: GlossaSettings, raw: SettingsPatch): GlossaSettings {

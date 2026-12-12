@@ -4,7 +4,7 @@
   <img src="./docs/images/reading-demo.png" alt="Glossa 网页翻译效果演示" width="920">
 </div>
 
-Glossa 是一个 Chrome 扩展，用来在网页中给陌生英文单词显示中文释义，并把需要学习的单词加入 Anki。
+Glossa 是一个 Chrome 扩展，在英文网页的生词上方显示中文释义。首次安装默认使用本地词典，无需账号或 API 密钥。按 `Alt + G` 试读当前页面，按住 `Alt` 点击单词可将原句和释义加入 Anki。
 
 ## 安装
 
@@ -25,16 +25,16 @@ Glossa 是一个 Chrome 扩展，用来在网页中给陌生英文单词显示�
 - 通过缓存减少重复 AI 请求
 - 支持快捷键开启、关闭页面翻译
 - 支持自定义释义样式、AI 设置、Anki 设置和提示词
-- 支持本地词典查义，由 Jev 根据语境选择中文释义
+- 可离线查阅多种词义，也可用普通 AI 或 Jev 结合上下文选义
 
 ## 使用方法
 
 ### 翻译当前网页
 
 1. 点击 Chrome 工具栏里的 Glossa 图标
-2. 点击「Translate」
+2. 打开当前页翻译
 3. Glossa 会扫描当前页面可见文本
-4. 陌生词会显示中文释义标签
+4. 释义显示在生词上方。点击带下拉标记的释义可展开查看，按 `Esc` 关闭。关闭翻译即可恢复原文。
 
 ### 使用快捷键
 
@@ -51,11 +51,15 @@ Glossa 是一个 Chrome 扩展，用来在网页中给陌生英文单词显示�
 
 ### 翻译模式
 
-设置页可选择普通模型翻译，或「词典 + Jev 释义选择」模式。后者从随扩展提供的 [ECDICT](https://github.com/skywind3000/ECDICT) 本地英汉词典读取单词及其词形对应的释义，将句子、目标单词和全部候选发送给 [Jev Choice](https://docs.typesafe.ai/primitives/choice)，显示它选中的词典释义。
+**本地词典**使用扩展自带的 [ECDICT](https://github.com/skywind3000/ECDICT)，查词时不发送阅读内容。它按词典顺序显示常用义，保留其他释义供展开查看。未收录的词保留原样。按住制卡键点击单词时，扩展把标出该词的原句和词典释义发给你配置的 AnkiConnect。
+
+**普通 AI** 把包含生词的句子和目标位置发送到你配置的服务，按上下文生成释义。
+
+**词典 + Jev** 把句子、目标单词和词典候选发送给 [Jev Choice](https://docs.typesafe.ai/primitives/choice)，显示它选中的词典释义。
 
 Jev 有独立的 Endpoint、API Key、Model 和 Request timeout 设置。默认 Endpoint 为 `https://api.typesafe.ai/v1/systemone`，Model 为 `jev-latest`。选择此模式后可独立测试 Jev 连接，无须先接通普通模型。
 
-未命中时回退到普通 AI 的选项默认关闭。开启后，仅词典中找不到的单词会交给普通模型；关闭时，未命中的单词显示红叉。普通模型未接通、Jev 请求失败或词典读取失败时，对应单词也只显示红叉，不弹出额外通知。Anki 制卡仍使用下方配置的普通模型。
+Jev 模式下，可选择在词典未收录时交给普通 AI 翻译。这个选项默认关闭。未命中且未启用回退或服务不可用时，单词旁会显示红叉。两种在线模式都通过普通 AI 生成 Anki 卡片。
 
 ### AI 设置
 

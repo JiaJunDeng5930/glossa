@@ -337,10 +337,14 @@ function hexToRgb(hex: string, alpha: number): string {
 }
 
 export function applyTranslationFields(form: HTMLFormElement, settings: GlossaSettings): void {
+  for (const element of form.querySelectorAll<HTMLElement>("[data-local-settings]")) {
+    element.hidden = settings.translation.mode !== "dictionary";
+  }
   for (const element of form.querySelectorAll<HTMLElement>("[data-dictionary-settings]")) {
     element.hidden = settings.translation.mode !== "dictionary-jev";
   }
   for (const element of form.querySelectorAll<HTMLElement>("[data-onboarding-llm-settings]")) {
-    element.hidden = settings.translation.mode !== "llm" && !settings.translation.fallbackToLlm;
+    element.hidden = settings.translation.mode === "dictionary"
+      || (settings.translation.mode === "dictionary-jev" && !settings.translation.fallbackToLlm);
   }
 }

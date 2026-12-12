@@ -1,13 +1,14 @@
 import pLimit from "p-limit";
 
 import { createDiagnosticError, diagnosticPayloadFrom } from "../errors";
-import type { ErrorPayload } from "../types";
+import { dictionaryLabel } from "./localDictionary";
+import type { ErrorPayload, GlossItem } from "../types";
 import type { AiClient, GlossFrameBackendInput, GlossFrameItem } from "./aiClient";
 import type { Dictionary } from "./dictionary";
 import type { JevClient } from "./jevClient";
 
 export type GlossGenerationItem =
-  | { requestItemId: string; value: { targetText: string; display: string } }
+  | { requestItemId: string; value: Omit<GlossItem, "tokenId"> }
   | { requestItemId: string; error: ErrorPayload };
 
 export interface GlossGenerator {
@@ -48,7 +49,8 @@ export function createGlossGenerator(deps: {
       }
 
       // A frame can contain many words; bound classification requests within the resolver's serial frame outlet.
-      const classifyLimit = pLimit(4);
+      const offline = input.settings.translation.mode === "dictionary";
+      const classifyLimit = pLimit(offline ? 8 : 4);
       const fallbackItems: GlossFrameItem[] = [];
       const results = await Promise.all(input.items.map((item) => classifyLimit(async (): Promise<GlossGenerationItem | undefined> => {
         let entry: Awaited<ReturnType<Dictionary["lookup"]>>;
@@ -62,7 +64,7 @@ export function createGlossGenerator(deps: {
         }
 
         if (entry.kind === "missing") {
-          if (input.settings.translation.fallbackToLlm) {
+          if (!offline && input.settings.translation.fallbackToLlm) {
             fallbackItems.push(item);
             return undefined;
           }
@@ -78,6 +80,11 @@ export function createGlossGenerator(deps: {
           } };
         }
 
+        if (offline) {
+          return { requestItemId: item.requestItemId, value: {
+            targetText: item.token.surface, ...dictionaryLabel(entry.senses)
+          } };
+        }
         try {
           input.signal?.throwIfAborted();
           const selection = await deps.jev.selectSense({
