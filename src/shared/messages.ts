@@ -277,7 +277,9 @@ function isGlossItem(value: unknown): value is GlossItem {
   }
   return typeof value.tokenId === "string"
     && typeof value.targetText === "string"
-    && typeof value.display === "string";
+    && typeof value.display === "string"
+    && (value.definitions === undefined || (Array.isArray(value.definitions)
+      && value.definitions.every(definition => typeof definition === "string")));
 }
 
 function isFiniteNumber(value:unknown): value is number { return typeof value === "number" && Number.isFinite(value); }

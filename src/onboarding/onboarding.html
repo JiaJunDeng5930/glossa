@@ -158,17 +158,19 @@
         <div class="step-copy">
           <p class="document-label">AI</p>
           <h1 id="ai-heading">选择翻译方式</h1>
-          <p>普通 AI 根据上下文生成中文释义；Jev 从词典中选择符合上下文的释义。选好后，测试对应服务的连接。</p>
+          <p>本地词典可以直接使用。希望按上下文选词义时，选择在线服务并测试连接。</p>
         </div>
         <div class="settings-form">
           <label>
                 翻译方式
                 <select name="translationMode">
+                  <option value="dictionary">本地词典（离线）</option>
                   <option value="llm">普通 AI</option>
                   <option value="dictionary-jev">Jev（从词典中选择释义）</option>
                 </select>
               </label>
-          <div data-dictionary-settings hidden>
+          <p class="field-help" data-local-settings hidden>无需密钥。直接显示词典中的常见释义，点开标注可查看其他词义。制卡会使用原句和词典释义。</p>
+            <div data-dictionary-settings hidden>
             <label class="checkbox-field">
                   <input name="fallbackToLlm" type="checkbox">
                   <span>词典未收录时使用普通 AI 翻译</span>
@@ -194,7 +196,7 @@
             <output id="jev-status" class="inline-status" role="status"></output>
           </div>
           <div data-onboarding-llm-settings>
-            <p class="field-help">生成 Anki 卡片需要普通 AI。使用 Jev 时，也可以让普通 AI 翻译词典未收录的生词；这一步只需测试 Jev 连接即可继续。</p>
+            <p class="field-help">使用在线翻译时，普通 AI 也负责生成 Anki 卡片。使用 Jev 时，只需测试 Jev 连接即可继续。</p>
           <label>
             AI 服务
           <select name="provider"></select>

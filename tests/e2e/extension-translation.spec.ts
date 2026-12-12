@@ -14,6 +14,7 @@ test("real unpacked extension translates a page and creates one Anki card", asyn
     const settings = await sendExtensionMessage(extensionPage, createOptionsMessage("settings.patch", {
       patch: {
         autoTranslateEnabled: true,
+        translation: { mode: "llm" },
         ai: {
           provider: "glossa-backend",
           endpoint: fixture.http.aiEndpoint,
@@ -111,3 +112,69 @@ function addNoteRequests(values: unknown[]): Array<Record<string, unknown>> {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+
+test("a fresh install reads offline, opens alternate senses and creates one original-sentence card", async () => {
+  const sentence = "The crane is next to glossaunknownword.";
+  const fixture = await launchExtensionFixture({ targetWord: "crane", sentence });
+  try {
+    const { context, extensionOrigin, http, worker } = fixture;
+    const extensionPage = await openExtensionOriginPage(context, extensionOrigin);
+    const fresh = await sendExtensionMessage(extensionPage, createOptionsMessage("settings.get", {}));
+    expect(fresh).toMatchObject({ payload: { settings: {
+      autoTranslateEnabled: false, translation: { mode: "dictionary" }
+    } } });
+    // Inspect the worker's resource entries, including clients that captured
+    // their fetch function at service-worker startup.
+    await worker.evaluate(() => performance.clearResourceTimings());
+    const requests: string[] = [];
+    context.on("request", request => {
+      if (request.serviceWorker() || request.method() === "POST") requests.push(request.url());
+    });
+    const destinations = async () => {
+      const entries = await worker.evaluate(() => performance.getEntriesByType("resource").map(entry => entry.name));
+      return [...new Set([...entries, ...requests].filter(url => /^https?:/i.test(url)))];
+    };
+    const page = await context.newPage();
+    await page.goto(http.pageUrl);
+    await expect(page.locator("#glossa-overlay")).toBeAttached();
+    await context.setOffline(true);
+    await page.keyboard.press("Alt+g");
+    const word = page.locator('[data-glossa-surface="crane"]');
+    await expect(word).toHaveAttribute("data-glossa-display", "鹤、起重机");
+    await expect(page.locator("main")).toHaveText(sentence);
+    await expect(page.locator('[data-glossa-surface="glossaunknownword"]')).toHaveCount(0);
+    const button = word.getByRole("button");
+    await button.click();
+    const popup = page.getByRole("dialog", { name: /crane/ });
+    await expect(popup).toBeVisible();
+    await expect(popup.getByRole("listitem").first()).toHaveText("鹤");
+    await expect(popup.getByRole("listitem").nth(1)).toHaveText("起重机");
+    await page.keyboard.press("Escape");
+    await expect(button).toBeFocused();
+    expect(await page.evaluate(() => navigator.onLine)).toBe(false);
+    expect(await destinations()).toEqual([]);
+
+    await context.setOffline(false);
+    await sendExtensionMessage(extensionPage, createOptionsMessage("settings.patch", { patch: {
+      translation: { fallbackToLlm: true },
+      anki: { endpoint: http.ankiEndpoint }
+    } }));
+    await page.keyboard.down("Alt");
+    try {
+      await word.locator("[data-glossa-token-surface]").click();
+    } finally {
+      await page.keyboard.up("Alt");
+    }
+    await expect(word).toHaveAttribute("data-glossa-feedback", "card-success");
+    const created = addNoteRequests(http.requests.ankiRequests);
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({ params: { note: { fields: {
+      Front: "The <b>crane</b> is next to glossaunknownword.", Back: expect.stringContaining("起重机")
+    } } } });
+    expect(await destinations()).toEqual([http.ankiEndpoint]);
+    const data = await readExtensionDatabase(extensionPage);
+    expect(data.lexicon.some(row => row.lemma === "glossaunknownword")).toBe(false);
+  } finally {
+    await fixture.close();
+  }
+});

@@ -47,6 +47,9 @@ export async function buildCardCacheKey(input: CardCacheKeyInput): Promise<strin
 }
 
 export function glossGenerationIdentity(settings: GlossaSettings): string {
+  if (settings.translation.mode === "dictionary") {
+    return JSON.stringify(["dictionary", dictionaryIdentity.id, dictionaryIdentity.version, "short-senses-v1"]);
+  }
   const llmIdentity = [
     settings.ai.provider,
     settings.ai.endpoint,

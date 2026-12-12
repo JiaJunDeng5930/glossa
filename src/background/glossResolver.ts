@@ -405,7 +405,11 @@ async function resolveToken(input: {
       return;
     }
 
-    input.emit({ tokenId: input.token.id, status: "pending" });
+    // Local lookups complete without a network round trip. Keep unlisted
+    // names and technical identifiers unchanged, including while looking up.
+    if (input.settings.translation.mode !== "dictionary") {
+      input.emit({ tokenId: input.token.id, status: "pending" });
+    }
     const runtimeKey = glossInFlightKey(input.settings, cacheKey);
     let job = input.inFlight.get(runtimeKey);
     const newJob = !job;
@@ -479,7 +483,11 @@ function createGlossOutlet(input: {
         subscriber.emit({ tokenId: subscriber.token.id, status: "ready", item });
         subscriber.trackWrite(() => persistShownRecord(input.storage, subscriber.token, subscriber.now));
       } else if ("error" in result) {
-        subscriber.emit({ tokenId: subscriber.token.id, status: "error", error: result.error });
+        if (job.settings.translation.mode === "dictionary" && result.error.code === "dictionary-word-not-found") {
+          subscriber.emit({ tokenId: subscriber.token.id, status: "hidden" });
+        } else {
+          subscriber.emit({ tokenId: subscriber.token.id, status: "error", error: result.error });
+        }
       }
       subscriber.complete();
     }
@@ -739,7 +747,7 @@ function glossFrameKey(settings: GlossaSettings): string {
   return [
     glossGenerationIdentity(settings),
     settings.translation.mode === "dictionary-jev" ? String(settings.jev.requestTimeoutMs) : "",
-    settings.translation.mode === "llm" || settings.translation.fallbackToLlm ? String(settings.ai.requestTimeoutMs) : ""
+    settings.translation.mode === "llm" || (settings.translation.mode === "dictionary-jev" && settings.translation.fallbackToLlm) ? String(settings.ai.requestTimeoutMs) : ""
   ].join("\n");
 }
 

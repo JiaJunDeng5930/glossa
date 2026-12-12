@@ -14,6 +14,21 @@ const senses: readonly DictionarySense[] = [
 ];
 
 describe("gloss generator", () => {
+  it("shows alternate local senses without calling either remote even if fallback was previously enabled", async () => {
+    const fixture = createFixture();
+    fixture.dictionary.lookup.mockResolvedValueOnce({ kind: "found", senses }).mockResolvedValueOnce({ kind: "missing" });
+    const settings: GlossaSettings = { ...DEFAULT_SETTINGS, translation: { mode: "dictionary", fallbackToLlm: true } };
+    const response = await fixture.generator.glossFrame(frame(["bank", "unlisted"], settings));
+    expect(response.items).toEqual([
+      { requestItemId: "request-bank", value: {
+        targetText: "bank", display: "银行", definitions: ["银行", "河岸；堤岸"]
+      } },
+      { requestItemId: "request-unlisted", error: expect.objectContaining({ code: "dictionary-word-not-found" }) }
+    ]);
+    expect(fixture.ai.glossFrame).not.toHaveBeenCalled();
+    expect(fixture.jev.selectSense).not.toHaveBeenCalled();
+  });
+
   it("preserves ordinary LLM mode without reading the dictionary or using Jev", async () => {
     const fixture = createFixture();
     const input = frame(["bank"], { ...DEFAULT_SETTINGS });

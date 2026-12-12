@@ -46,6 +46,7 @@ export interface GlossItem {
   tokenId: string;
   targetText: string;
   display: string;
+  definitions?: string[];
 }
 
 export interface GlossCacheEntry extends GlossItem {
@@ -171,7 +172,7 @@ export interface AiSettings {
   requestTimeoutMs: number;
 }
 
-export type TranslationMode = "llm" | "dictionary-jev";
+export type TranslationMode = "dictionary" | "llm" | "dictionary-jev";
 
 export interface TranslationSettings {
   mode: TranslationMode;

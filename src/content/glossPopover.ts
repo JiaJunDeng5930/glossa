@@ -1,6 +1,7 @@
 interface GlossDetails {
   word: string;
   display: string;
+  definitions: string[] | undefined;
 }
 
 export interface OpenGloss {
@@ -27,6 +28,13 @@ export const popoverStyle = `
     pointer-events: auto;
     text-align: left;
   }
+  .definition ol {
+    display: grid;
+    gap: 3px 24px;
+    padding: 0 0 0 22px;
+    margin: 0;
+  }
+  .definition li::marker { font: 12px system-ui; color: #b65c36; }
   .definition header {
     display: flex;
     align-items: center;
@@ -55,6 +63,7 @@ export const popoverStyle = `
   .definition button:focus-visible { outline: 2px solid #aa5d32; outline-offset: 1px; }
   @media (prefers-color-scheme: dark) {
     .definition { background: #28261f; border-color: #6a675c; color: #faf5e7; }
+    .definition li::marker { color: #e8a580; }
     .definition header { border-color: #565246; }
     .definition button { color: #e2dcc9; }
     .definition button:hover { background: #433f36; }
@@ -82,7 +91,17 @@ export function openGloss(shadow: ShadowRoot, anchor: HTMLElement, details: Glos
   header.append(word, closeButton);
   const content = doc.createElement("div");
   content.lang = "zh-CN";
-  content.textContent = details.display;
+  if (details.definitions?.length) {
+    const list = doc.createElement("ol");
+    for (const definition of details.definitions) {
+      const item = doc.createElement("li");
+      item.textContent = definition;
+      list.append(item);
+    }
+    content.append(list);
+  } else {
+    content.textContent = details.display;
+  }
   panel.append(header, content);
   shadow.append(panel);
   anchor.setAttribute("aria-expanded", "true");

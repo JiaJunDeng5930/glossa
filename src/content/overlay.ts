@@ -35,7 +35,7 @@ export interface CardFeedbackInput {
   message?: string;
 }
 
-type GlossState = { status: "none" | "pending" | "hidden" } | { status: "ready"; display: string } | { status: "error"; message: string };
+type GlossState = { status: "none" | "pending" | "hidden" } | { status: "ready"; display: string; definitions?: string[] } | { status: "error"; message: string };
 type FeedbackState = { status: "none" } | { status: Exclude<CardFeedback, "card-cancelled">; message?: string };
 interface RenderedOccurrence { token: ScannedToken; wrapper: HTMLElement; surface: HTMLElement; label: HTMLElement; width: HTMLElement; gloss: GlossState; feedback: FeedbackState }
 
@@ -128,7 +128,7 @@ export function createGlossOverlay(doc: Document, appearance: AppearanceSettings
       // removing a focused control or invalidating layout before every read.
       const clipped = records.map(({ label, gloss, feedback }) =>
         gloss.status === "ready" && feedback.status !== "card-pending"
-        && label.scrollWidth > label.clientWidth + (label.hasAttribute("role") ? 14 : 0));
+        && (Boolean(gloss.definitions?.length) || label.scrollWidth > label.clientWidth + (label.hasAttribute("role") ? 14 : 0)));
       records.forEach((item, index) => applyGlossExpansion(item, clipped[index]!));
     });
   }
@@ -169,7 +169,8 @@ export function createGlossOverlay(doc: Document, appearance: AppearanceSettings
     if (wasOpen || record.gloss.status !== "ready" || record.label.getAttribute("role") !== "button") return;
     const popover = openGloss(shadow, record.label, {
       word: record.token.surface,
-      display: record.gloss.display
+      display: record.gloss.display,
+      definitions: record.gloss.definitions
     }, () => { expandedGloss = undefined; });
     expandedGloss = { record, popover };
   }
@@ -278,7 +279,10 @@ export function createGlossOverlay(doc: Document, appearance: AppearanceSettings
     return { result: "updated" };
   }
   function glossFor(outcome: GlossTokenPayload): GlossState {
-    if (outcome.status === "ready") return { status: "ready", display: outcome.item!.display };
+    if (outcome.status === "ready") {
+      const { display, definitions } = outcome.item;
+      return { status: "ready", display, ...(definitions ? { definitions } : {}) };
+    }
     if (outcome.status === "error") return { status: "error", message: userMessageForError(outcome.error, "ai") };
     return { status: outcome.status };
   }

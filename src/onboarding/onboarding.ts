@@ -145,7 +145,7 @@ async function continueOnboarding(skipAnki: boolean): Promise<void> {
   const step = currentStepId();
   const current = readCurrentSettings();
   if (!current) return;
-  if (step === "ai") {
+  if (step === "ai" && current.translation.mode !== "dictionary") {
     const dictionaryMode = current.translation.mode === "dictionary-jev";
     const controller = dictionaryMode ? jevController : aiController;
     const key = dictionaryMode ? jevConnectionKey(current) : aiConnectionKey(current);

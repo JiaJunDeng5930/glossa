@@ -1,3 +1,5 @@
+import { createDictionary, dictionaryIdentity, type Dictionary } from "../shared/services/dictionary";
+import { dictionaryCard } from "../shared/services/localDictionary";
 import { buildCardCacheKey } from "../core/cache";
 import { hashText } from "../shared/hash";
 import { createDiagnosticError, diagnosticPayloadFrom } from "../shared/errors";
@@ -21,6 +23,7 @@ import { GLOSS_TARGET_LANG } from "../shared/types";
 export interface BackgroundMessageHandlerDeps {
   storage: ExtensionStorage;
   ai: Pick<AiClient, "ankiCard">;
+  dictionary?: Dictionary;
   anki: Pick<AnkiClient, "createNote">;
   getTopFrameTranslationState?: (tabId: number) => Promise<boolean>;
   now?: () => number;
@@ -147,16 +150,21 @@ async function handleWordClicked(
       }
     };
   }
+  const offline = settings.translation.mode === "dictionary";
   const cardKey = await buildCardCacheKey({
     lang: "en",
     lemma: payload.token.lemma,
     targetLang: GLOSS_TARGET_LANG,
-    promptVersion: await promptCacheVersion(settings, settings.prompts.ankiCard),
+    promptVersion: offline
+      ? `local-v1-${dictionaryIdentity.version}-${payload.token.startOffset}-${payload.token.endOffset}`
+      : await promptCacheVersion(settings, settings.prompts.ankiCard),
     sentence: payload.sentence
   });
   const cachedCard = await deps.storage.cardCache.get(cardKey);
-  const card = cachedCard ?? await deps.ai.ankiCard({ settings, sentence: payload.sentence, token: payload.token });
-  await deps.storage.cardCache.put(cardKey, card);
+  const card = cachedCard ?? (offline
+    ? await dictionaryCard(deps.dictionary ?? createDictionary(), payload.sentence, payload.token)
+    : await deps.ai.ankiCard({ settings, sentence: payload.sentence, token: payload.token }));
+  if (!cachedCard) await deps.storage.cardCache.put(cardKey, card);
   let noteId: number;
   try {
     noteId = await deps.anki.createNote({ settings, card });

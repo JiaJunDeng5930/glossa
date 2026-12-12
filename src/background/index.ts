@@ -18,11 +18,13 @@ import type { ErrorMessage, MessageSource, OptionsErrorMessage } from "../shared
 const storage = createExtensionStorage();
 const ai = createAiClient();
 const anki = createAnkiClient();
-const generator = createGlossGenerator({ ai, dictionary: createDictionary(), jev: createJevClient() });
+const dictionary = createDictionary();
+const generator = createGlossGenerator({ ai, dictionary, jev: createJevClient() });
 const glossResolver = createGlossResolver({ storage, generator });
 const handleMessage = createBackgroundMessageHandler({
   storage,
   ai,
+  dictionary,
   anki,
   async getTopFrameTranslationState(tabId) {
     while (true) {
