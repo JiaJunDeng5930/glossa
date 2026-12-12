@@ -18,6 +18,15 @@ describe("content scanner", () => {
     expect(result.tokens[0]).toMatchObject({ startOffset: 3, endOffset: 5 });
   });
 
+  it("treats plural acronyms and known possessives as familiar without erasing unknown contractions or active words", async () => {
+    document.body.innerHTML = "<p>The APIs and URL’s guide mention a reader’s habits and Alex's papers.</p>";
+    const known = new Set(["the", "and", "guide", "mention", "reader", "habits", "papers"]);
+    const words = await scanDocumentText(document, known);
+    expect(words.tokens.map(t => t.surface)).toEqual(["Alex's"]);
+    const learning = await scanDocumentText(document, known, { learningUntil: new Map([["reader's", Date.now() + 20000]]) });
+    expect(learning.tokens.map(t => t.surface)).toEqual(["reader’s", "Alex's"]);
+  });
+
   it("admits a different meaning just once and keeps ordinary or unconfirmed repetitions sparse", async () => {
     document.body.innerHTML = `
       <p>A <em>beam</em> of light crossed a wooden beam. Another steel beam was visible.</p>
