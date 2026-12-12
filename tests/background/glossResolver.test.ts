@@ -1,7 +1,7 @@
 import { createMemoryStorage } from "../helpers/memoryStorage";
 import { deferred } from "../state-model/asyncHarness";
 import type { GlossFrameBackendInput, GlossBackendOutput } from "../../src/shared/services/aiClient";
-import type { GlossGenerator } from "../../src/shared/services/glossGenerator";
+import { createGlossGenerator, type GlossGenerator } from "../../src/shared/services/glossGenerator";
 import { describe, expect, it, vi } from "vitest";
 
 import { buildGlossCacheKey, glossGenerationIdentity } from "../../src/core/cache";
@@ -302,6 +302,62 @@ describe("gloss resolver lookup-first pipeline", () => {
     ]);
     expect(otherPageEvents).toEqual([{ tokenId: "t-third", status: "hidden" }]);
     expect(ai.glossFrame).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["finish", "close", "clear"] as const)("shows local hits before slow words or storage and respects %s", async (action) => {
+    const settings: GlossaSettings = { ...testSettings(), translation: { mode: "dictionary", fallbackToLlm: false } };
+    const { storage, glossCache, lexicon } = createMemoryStorage(settings);
+    const vocabularyWrites = vi.spyOn(storage.lexicon, "updateMany");
+    const slow = deferred();
+    const fastReady = deferred();
+    const writes = deferred();
+    const persist = storage.glossCache.putMany.bind(storage.glossCache);
+    storage.glossCache.putMany = vi.fn(async entries => {
+      await writes.promise;
+      return persist(entries);
+    });
+    const generator = createGlossGenerator({
+      dictionary: {
+        id: "local", version: "1",
+        async lookup({ surface }) {
+          if (surface === "anisotropy") await slow.promise;
+          return { kind: "found", senses: [{ id: surface, definition: surface === "bank" ? "银行" : "各向异性" }] };
+        }
+      },
+      ai: { glossFrame: vi.fn() },
+      jev: { selectSense: vi.fn() }
+    });
+    const resolver = createGlossResolver({ storage, generator, frameMaxItems: 2, dbReadCoalesceMs: 0 });
+    const events: GlossTokenOutcome[] = [];
+    const session = resolver.createSession("https://example.test/", settings, 100, { emit(event) {
+      events.push(event);
+      if (event.tokenId === "fast") fastReady.resolve();
+    } });
+    await session.acceptChunk("two", 0, [{
+      id: "s", text: "anisotropy bank",
+      tokens: [
+        { id: "slow", sentenceId: "s", surface: "anisotropy", lemma: "anisotropy", startOffset: 0, endOffset: 10 },
+        { id: "fast", sentenceId: "s", surface: "bank", lemma: "bank", startOffset: 11, endOffset: 15 }
+      ]
+    }]);
+    const done = session.finish();
+    await fastReady.promise;
+    expect(events).toEqual([{ tokenId: "fast", status: "ready", item: { tokenId: "fast", targetText: "bank", display: "银行" } }]);
+    expect(storage.glossCache.putMany).not.toHaveBeenCalled();
+    if (action === "close") session.close();
+    if (action === "clear") await resolver.clearCache();
+    slow.resolve();
+    if (action === "finish") {
+      await vi.waitFor(() => expect(storage.glossCache.putMany).toHaveBeenCalledTimes(1));
+      expect(events.at(-1)).toMatchObject({ tokenId: "slow", status: "ready", item: { display: "各向异性" } });
+    }
+    writes.resolve();
+    await done;
+    expect(events.map(event => event.tokenId)).toEqual(action === "close" ? ["fast"] : ["fast", "slow"]);
+    expect(glossCache.size).toBe(action === "finish" ? 2 : 0);
+    expect(lexicon.get("en:bank")?.state).toBe("known");
+    expect(lexicon.has("en:anisotropy")).toBe(action !== "close");
+    expect(vocabularyWrites).toHaveBeenCalledTimes(1);
   });
 
   it("keeps a local result readable when its disposable cache cannot be persisted", async () => {

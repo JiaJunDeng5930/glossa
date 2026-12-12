@@ -1,4 +1,5 @@
-import { id, version, partitions } from "./dictionaryCatalog";
+import { DictionaryTable, type DictionaryEntry } from "./dictionaryTable";
+import manifest from "../../../assets/dictionaries/ecdict/manifest.json" with { type: "json" };
 import { createDiagnosticError, diagnosticErrorFrom } from "../errors";
 
 export interface DictionarySense {
@@ -15,12 +16,10 @@ export interface Dictionary {
   >;
 }
 
-export const dictionaryIdentity = Object.freeze({ id, version });
+export const dictionaryIdentity = Object.freeze({ id: manifest.id, version: manifest.version });
 
-type DictionaryEntry = [translations: string[], bases: string[]];
-type DictionaryPartition = Record<string, DictionaryEntry>;
 const dictionaryAssetRoot = "assets/dictionaries/ecdict/";
-const maximumLoadedEntries = 32_768;
+const maxRareBytes = 6 * 1024 * 1024;
 const partOfSpeechPattern = /^((?:(?:adj|adv|pron|prep|conj|interj|int|num|art|aux|abbr|modal|linkv|vbl|pref|suff|symb|vt|vi|n|v|a|pl)\.\s*(?:(?:\/|&|,|，|and)\s*)?)+)/i;
 
 export function createDictionary(): Dictionary {
@@ -32,10 +31,9 @@ export class EcdictDictionary implements Dictionary {
   readonly version = dictionaryIdentity.version;
   private readonly fetchImpl: typeof fetch;
   private readonly assetUrl: (path: string) => string;
-  private readonly loaded = new Map<string, DictionaryPartition>();
-  private readonly loading = new Map<string, Promise<DictionaryPartition>>();
-  private readonly ranges = Object.keys(partitions).sort();
-  private loadedEntries = 0;
+  private readonly tables = new Map<string, Promise<DictionaryTable>>();
+  private readonly rareSizes = new Map<string, number>();
+  private rareBytes = 0;
 
   constructor(options: { fetchImpl?: typeof fetch; assetUrl?: (path: string) => string } = {}) {
     this.fetchImpl = options.fetchImpl ?? fetch;
@@ -54,9 +52,9 @@ export class EcdictDictionary implements Dictionary {
       const headword = pending.shift()!;
       if (visited.has(headword) || !/^[a-z]+(?:[-'][a-z]+)*$/.test(headword)) continue;
       visited.add(headword);
-      const partition = await abortable(this.loadPartition(this.rangeFor(headword)), signal);
-      if (!Object.hasOwn(partition, headword)) continue;
-      const [translations, bases] = partition[headword]!;
+      const entry = await this.find("common", headword, signal) ?? await this.find(headword[0]!, headword, signal);
+      if (!entry) continue;
+      const [translations, bases] = entry;
       for (const [translationIndex, translation] of translations.entries()) {
         for (const [senseIndex, sense] of splitDictionarySenses(translation).entries()) {
           senses.push({ id: `${this.id}:${headword}:${translationIndex}:${senseIndex}`, ...sense });
@@ -67,74 +65,62 @@ export class EcdictDictionary implements Dictionary {
     return senses.length > 0 ? { kind: "found", senses } : { kind: "missing" };
   }
 
-  private rangeFor(word: string): string {
-    let lo = 0;
-    let hi = this.ranges.length;
-    while (lo + 1 < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (this.ranges[mid]! <= word) lo = mid;
-      else hi = mid;
+  private async find(name: string, word: string, signal?: AbortSignal): Promise<DictionaryEntry | undefined> {
+    signal?.throwIfAborted();
+    let pending = this.tables.get(name);
+    if (!pending) {
+      // Each subscriber can leave independently. Only the shared load owns
+      // the cached promise, including retry after a failed asset read.
+      pending = this.load(name).catch(error => {
+        this.tables.delete(name);
+        throw error;
+      });
+      this.tables.set(name, pending);
     }
-    return this.ranges[lo]!;
-  }
-
-  private loadPartition(lower: string): Promise<DictionaryPartition> {
-    const loaded = this.loaded.get(lower);
-    if (loaded) {
-      this.loaded.delete(lower);
-      this.loaded.set(lower, loaded);
-      return Promise.resolve(loaded);
+    const table = await abortable(pending, signal);
+    signal?.throwIfAborted();
+    const bytes = this.rareSizes.get(name);
+    if (bytes !== undefined) {
+      this.rareSizes.delete(name);
+      this.rareSizes.set(name, bytes);
     }
-    const loading = this.loading.get(lower);
-    if (loading) return loading;
-    const promise = this.readPartition(lower).then((partition) => {
-      this.loaded.set(lower, partition);
-      this.loadedEntries += partitions[lower]!.entries;
-      while (this.loaded.size > 1 && this.loadedEntries > maximumLoadedEntries) {
-        const oldest = this.loaded.keys().next().value!;
-        this.loaded.delete(oldest);
-        this.loadedEntries -= partitions[oldest]!.entries;
-      }
-      return partition;
-    }).finally(() => this.loading.delete(lower));
-    this.loading.set(lower, promise);
-    return promise;
-  }
-
-  private async readPartition(lower: string): Promise<DictionaryPartition> {
     try {
-      const metadata = partitions[lower];
-      if (!metadata) throw new Error(`Unknown ECDICT partition: ${lower}`);
-      // A lookup owns cancellation; the shared local load remains usable by other lookups.
-      const fetchImpl = this.fetchImpl;
-      const response = await fetchImpl(this.assetUrl(`${dictionaryAssetRoot}${metadata.file}`));
-      if (!response.ok || !response.body) {
-        throw createDiagnosticError("service-error", `ECDICT asset load failed: ${lower} (HTTP ${response.status})`, { service: "dictionary", status: response.status });
-      }
-      const text = await new Response(response.body.pipeThrough(new DecompressionStream("gzip"))).text();
-      const value: unknown = JSON.parse(text);
-      if (!isDictionaryPartition(value, lower[0]!, metadata.entries)) {
-        throw createDiagnosticError("invalid-response", `ECDICT asset data is invalid: ${lower}`, { service: "dictionary" });
-      }
-      return value;
+      return table.lookup(word);
     } catch (error) {
-      throw diagnosticErrorFrom(error, { reason: "invalid-response", message: `ECDICT asset could not be read: ${lower}`, service: "dictionary" });
+      if (this.tables.get(name) === pending) this.evict(name);
+      throw diagnosticErrorFrom(error, { reason: "invalid-response", message: "Invalid dictionary record", service: "dictionary" });
+    }
+  }
+
+  private evict(name: string): void {
+    this.tables.delete(name);
+    this.rareBytes -= this.rareSizes.get(name) ?? 0;
+    this.rareSizes.delete(name);
+  }
+
+  private async load(name: string): Promise<DictionaryTable> {
+    try {
+      const fetchImpl = this.fetchImpl;
+      const response = await fetchImpl(this.assetUrl(`${dictionaryAssetRoot}${name}.bin`));
+      if (!response.ok || !response.body) {
+        throw createDiagnosticError("service-error", `ECDICT asset load failed: ${name} (HTTP ${response.status})`, { service: "dictionary", status: response.status });
+      }
+      const bytes = await response.arrayBuffer();
+      const table = new DictionaryTable(bytes);
+      if (name !== "common") {
+        this.rareSizes.set(name, bytes.byteLength);
+        this.rareBytes += bytes.byteLength;
+        while (this.rareSizes.size > 1 && this.rareBytes > maxRareBytes) this.evict(this.rareSizes.keys().next().value!);
+      }
+      return table;
+    } catch (error) {
+      throw diagnosticErrorFrom(error, { reason: "invalid-response", message: `ECDICT asset could not be read: ${name}`, service: "dictionary" });
     }
   }
 }
 
 function normalizeDictionaryWord(value: string): string {
   return value.trim().toLowerCase().replaceAll("’", "'");
-}
-
-function isDictionaryPartition(value: unknown, initial: string, expectedEntries: number): value is DictionaryPartition {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const entries = Object.entries(value);
-  return entries.length === expectedEntries && entries.every(([word, entry]) =>
-    word[0] === initial && /^[a-z]+(?:[-'][a-z]+)*$/.test(word)
-    && Array.isArray(entry) && entry.length === 2
-    && entry.every((values: unknown) => Array.isArray(values) && values.every((item: unknown) => typeof item === "string" && item.trim() !== ""))
-  );
 }
 
 function splitDictionarySenses(translation: string): Array<Omit<DictionarySense, "id">> {

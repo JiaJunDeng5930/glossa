@@ -1,6 +1,7 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
+    "allowImportingTsExtensions": true,
     "types": ["chrome", "node", "vitest/globals"]
   },
   "include": ["tests", "scripts", "playwright.config.ts", "vitest.config.ts", "ui-preview/translation.ts"]
