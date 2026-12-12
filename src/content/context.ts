@@ -1,7 +1,7 @@
 import { occurrencesFor } from './occurrence';
 import { isReadableElement, maskAddresses, yieldToPage, type ReadingPolicy } from './readability';
 const SENTENCE_RE = /[^.!?\n]+[.!?]?/g;
-const BOUNDARIES = 'p,li,blockquote,dd,dt,figcaption,td,th,h1,h2,h3,h4,h5,h6,main,section,article,aside,nav,header,footer,address,div';
+const BOUNDARIES = 'p,li,blockquote,dd,dt,figcaption,caption,td,th,h1,h2,h3,h4,h5,h6,main,section,article,aside,nav,header,footer,address,div';
 interface ContextSnapshot { text: string; segments: WeakMap<Text, number>; sentences: Array<{ start: number; end: number }> }
 export interface SentenceContext { boundary: Node; sentenceStart: number; text: string; startOffset: number; endOffset: number }
 function boundaryFor(node: Text): Node {

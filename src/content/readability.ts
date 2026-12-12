@@ -22,9 +22,17 @@ export function isReadableElement(element: Element, includeSource = false, polic
   if (includeSource && occurrencesFor(element.ownerDocument).sourceScaffold(element)) return true;
   if (isPermanentExclusion(element) || element.matches(EXCLUDED) || (policy === "automatic" && element.matches(CHROME))) return false;
   const style = element.ownerDocument.defaultView?.getComputedStyle(element);
+  // A clipped title may contain a link, emphasis or another inline wrapper.
+  // Adding headroom anywhere under it would change the visible excerpt.
+  if (style && policy === "automatic" && clipsLines(style)) return false;
   return !style || (style.display !== "none" && style.visibility !== "hidden" && style.visibility !== "collapse"
     && style.opacity !== "0" && style.contentVisibility !== "hidden"
     && style.clipPath !== "inset(50%)" && style.clip !== "rect(0px, 0px, 0px, 0px)");
+}
+
+function clipsLines(style: CSSStyleDeclaration): boolean {
+  return (style.textOverflow === "ellipsis" && style.whiteSpace === "nowrap")
+    || (!!style.webkitLineClamp && style.webkitLineClamp !== "none");
 }
 
 /** Clipping and editing boundaries also apply across slots and open shadow hosts. */
@@ -60,8 +68,6 @@ function supportsInlineLayout(node: Text): boolean {
     const style = view.getComputedStyle(element);
     if (style.display === "contents") continue;
     if (/^(?:inline-)?(?:flex|grid)$/.test(style.display)) return false;
-    if (style.textOverflow === "ellipsis" && style.whiteSpace === "nowrap") return false;
-    if (style.webkitLineClamp && style.webkitLineClamp !== "none") return false;
     return style.writingMode !== "vertical-rl" && style.writingMode !== "vertical-lr";
   }
   return true;

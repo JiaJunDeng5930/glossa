@@ -108,6 +108,9 @@ export function createGlossOverlay(
     }
   `;
   style.textContent += popoverStyle + duplicatePromptStyle + `
+    @media print {
+      :host { display: none !important; }
+    }
     @media (prefers-reduced-motion: reduce) {
       .selection-veil,
       .selection-note {
@@ -247,8 +250,8 @@ export function createGlossOverlay(
       // Decorations do not propagate through the inline-block wrapper.
       const linkStyle = doc.defaultView?.getComputedStyle(link);
       if (linkStyle) {
-        surface.style.textDecoration = linkStyle.textDecoration;
-        surface.style.textUnderlineOffset = linkStyle.textUnderlineOffset;
+        surface.style.setProperty("--glossa-link-decoration", linkStyle.textDecoration);
+        surface.style.setProperty("--glossa-link-offset", linkStyle.textUnderlineOffset);
       }
     }
     if (!registry.wrap(token, { wrapper, surface })) return undefined;

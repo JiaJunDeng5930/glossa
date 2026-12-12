@@ -116,7 +116,9 @@ export function openGloss(shadow: ShadowRoot, anchor: HTMLElement, details: Glos
     if (events.signal.aborted) return;
     events.abort();
     if (frame !== undefined) view.cancelAnimationFrame(frame);
-    const restoreFocus = panel.contains(shadow.activeElement);
+    // Entering print preview hides this panel, which can drop focus to the
+    // body. Return to the word unless the reader has focused another control.
+    const restoreFocus = panel.contains(shadow.activeElement) || doc.activeElement === doc.body;
     panel.remove();
     anchor.setAttribute("aria-expanded", "false");
     dismissed();
