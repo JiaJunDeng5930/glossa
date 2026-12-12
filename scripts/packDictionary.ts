@@ -42,6 +42,31 @@ function familiarBase(word: string, [translations, bases]: DictionaryEntry): str
     || (base.endsWith("ie") && word === base.slice(0, -2) + "ying")) return base;
 }
 
+// Expand only closed sets of auxiliaries. A final ’s on an unfamiliar name
+// or a word like "can't" without its known components is not a frequency cue.
+function addContractions(words: Set<string>): void {
+  const subjects = {
+    m: ["be", "i"],
+    re: ["are", "you", "we", "they"],
+    s: ["is", "he", "she", "it", "that", "what", "who", "how", "here", "where", "there", "when", "why"],
+    ve: ["have", "i", "you", "we", "they", "should", "would", "could", "might", "must"],
+    d: ["would", "i", "you", "he", "she", "it", "we", "they", "who"],
+    ll: ["will", "i", "you", "he", "she", "it", "we", "they", "that", "there", "who"]
+  } as const;
+  for (const [suffix, [auxiliary, ...pronouns]] of Object.entries(subjects)) {
+    if (!words.has(auxiliary)) continue;
+    for (const stem of pronouns) if (stem === "i" || words.has(stem)) words.add(stem + "'" + suffix);
+  }
+  if (words.has("let") && words.has("us")) words.add("let's");
+  if (!words.has("not")) return;
+  for (const verb of ["do", "does", "did", "can", "could", "will", "would", "should", "must", "is", "are", "was", "were", "have", "has", "had", "need"]) {
+    // "does" by itself can also be the plural of "doe".
+    if (words.has(verb) || (verb === "does" && words.has("do"))) {
+      words.add(verb === "can" ? "can't" : verb === "will" ? "won't" : verb + "n't");
+    }
+  }
+}
+
 export function compileReadingLists(
   lists: ReadonlyMap<string, ReadonlySet<string>>,
   entries: ReadonlyMap<string, DictionaryEntry>
@@ -58,6 +83,7 @@ export function compileReadingLists(
   for (const [file, preset] of lists) {
     const words = new Set(preset);
     for (const base of preset) for (const word of forms.get(base) ?? []) words.add(word);
+    addContractions(words);
     output.set("reading-" + file, [...words].sort().join("\n") + "\n");
   }
   return output;

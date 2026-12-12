@@ -55,7 +55,7 @@ describe("ECDICT dictionary", () => {
       expect(compiled.size).toBeGreaterThan(original.length);
     }
     const words = new Set(readingLists.get("reading-junior-high.txt")!.trim().split("\n"));
-    for (const form of ["see", "sees", "years", "seconds", "carries", "climbed", "catches", "went"]) {
+    for (const form of ["see", "sees", "years", "seconds", "carries", "climbed", "catches", "went", "don't", "doesn't", "it's", "let's", "they're", "can't", "won't", "i've", "i'm"]) {
       expect(words.has(form), form).toBe(true);
     }
     for (const word of ["lighthouse", "saw", "learned", "glides"]) expect(words.has(word), word).toBe(false);

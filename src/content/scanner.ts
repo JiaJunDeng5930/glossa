@@ -155,7 +155,8 @@ export async function scanDocumentTextInChunks(
         stats.rejectedByShape += 1;
         continue;
       }
-      if (!learning && knownWords.has(lemma)) {
+      if (!learning && (knownWords.has(lemma)
+        || (lemma.endsWith("'s") && knownWords.has(lemma.slice(0, -2))))) {
         stats.rejectedByKnownWord += 1;
         continue;
       }
@@ -343,7 +344,7 @@ function isEligibleSurface(surface: string, minWordLength: number): boolean {
   if (surface.length < minWordLength) {
     return false;
   }
-  if (/^[A-Z]{2,}$/.test(surface)) {
+  if (/^[A-Z]{2,}(?:['’]?s)?$/.test(surface)) {
     return false;
   }
   if (/[-']{2,}/.test(surface)) {
