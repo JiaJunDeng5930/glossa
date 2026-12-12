@@ -377,3 +377,71 @@ test("an invalid appearance edit cannot overwrite another tab's unedited colors"
     { patch: { appearance: { fontSize: 16, textColor: "#221133" } } }
   ]);
 });
+
+test("short landscape windows keep the online disclosure visible throughout connection setup", async ({ page }) => {
+  await page.setViewportSize({ width: 680, height: 380 });
+  await loadUiPage(page, "onboarding");
+  await installUiRuntime(page, { settings: { ...DEFAULT_SETTINGS, translation: { ...DEFAULT_SETTINGS.translation, mode: "dictionary" } } });
+  await page.addScriptTag({ path: resolve("dist/onboarding.js"), type: "module" });
+  for (let index = 0; index < 5; index++) await page.locator("#continue").click();
+  const section = page.locator('[data-step="ai"]');
+  const disclosure = section.getByText("在线翻译会把待查的单词和所在句子发给你选择的服务。");
+  for (const [width, height] of [[680, 380], [960, 540], [1024, 600], [1366, 768]] as const) {
+    await page.setViewportSize({ width, height });
+    for (const mode of ["llm", "dictionary-jev"]) {
+      const select = section.locator("select[name=translationMode]");
+      await select.scrollIntoViewIfNeeded();
+      await select.selectOption(mode);
+      await expect(section.locator("#ai-heading")).toBeInViewport({ ratio: 1 });
+      await expect(disclosure).toBeInViewport({ ratio: 1 });
+      await section.locator(mode === "llm" ? "#test-ai" : "#test-jev").scrollIntoViewIfNeeded();
+      await expect(disclosure).toBeInViewport({ ratio: 1 });
+    }
+  }
+});
+
+test("appearance editing keeps the live example and keyboard focus visible with the largest labels", async ({ page }) => {
+  await loadUiPage(page, "onboarding");
+  await installUiRuntime(page);
+  await page.addScriptTag({ path: resolve("dist/onboarding.js"), type: "module" });
+  for (let index = 0; index < 4; index++) await page.locator("#continue").click();
+  const size = page.locator("input[name=glossFontSize]");
+  await size.fill("24");
+  for (const [width, height] of [[320, 568], [680, 380], [960, 540]] as const) {
+    await page.setViewportSize({ width, height });
+    await size.focus();
+    await size.evaluate(input => input.scrollIntoView({ block: "center" }));
+    for (let i = 0; i < 5; i++) await page.keyboard.press("Tab");
+    await expect(page.locator("#gloss-background-opacity")).toBeFocused();
+    await expect(page.locator("#gloss-preview")).toBeInViewport({ ratio: 1 });
+    const labels = page.locator(".feedback-sample [data-glossa-token-label]");
+    await expect(labels).toHaveCount(2);
+    expect(await labels.evaluateAll(elements => elements.every(element => element.scrollWidth <= element.clientWidth))).toBe(true);
+    for (let i = 0; i < 5; i++) {
+      await page.keyboard.press("Shift+Tab");
+      expect(await page.evaluate(() => {
+        const field = document.activeElement!;
+        const box = field.getBoundingClientRect();
+        return field.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      })).toBe(true);
+    }
+  }
+});
+
+test("Jev fallback fields track the checkbox even while the Jev address is incomplete", async ({ page }) => {
+  await loadUiPage(page, "onboarding");
+  await installUiRuntime(page, { settings: { ...DEFAULT_SETTINGS, translation: { mode: "dictionary-jev", fallbackToLlm: false } } });
+  await page.addScriptTag({ path: resolve("dist/onboarding.js"), type: "module" });
+  for (let index = 0; index < 5; index++) await page.locator("#continue").click();
+  const endpoint = page.locator("[name=jevEndpoint]");
+  const fallback = page.locator("[name=fallbackToLlm]");
+  const ai = page.locator("[data-onboarding-llm-settings]");
+  await endpoint.fill("incomplete");
+  await fallback.check();
+  await expect(ai).toBeVisible();
+  await expect(endpoint).toHaveValue("incomplete");
+  await fallback.uncheck();
+  await expect(ai).toBeHidden();
+  await page.locator("#continue").click();
+  await expect(endpoint).toBeFocused();
+});

@@ -9,11 +9,9 @@ import {
   writeAppearance,
   readFormCheckbox,
   applyTranslationFields,
-  applyProviderChange,
-  applyProviderFields,
+  bindProviderSelect,
   pickExistingValue,
   populateKnownWordSelect,
-  populateProviderSelect,
   populateReasoningEffortSelect,
   readFormInput,
   readSettingsForm,
@@ -23,7 +21,7 @@ import {
   writeSettingsForm
 } from "../shared/settingsForm";
 import { createSettingsDraft, type SettingsDraft } from "../shared/settingsDraft";
-import { DEFAULT_SETTINGS, type AiSettings, type AnkiSettings, type GlossaSettings } from "../shared/types";
+import { DEFAULT_SETTINGS, type AnkiSettings, type GlossaSettings } from "../shared/types";
 import { userMessageForError } from "../shared/userMessages";
 import { createJevClient } from "../shared/services/jevClient";
 import { createAiClient } from "../shared/services/aiClient";
@@ -41,7 +39,6 @@ const continueButton = document.querySelector<HTMLButtonElement>("#continue")!;
 const backButton = document.querySelector<HTMLButtonElement>("#back")!;
 const skipAnkiButton = document.querySelector<HTMLButtonElement>("#skip-anki")!;
 const statusOutput = document.querySelector<HTMLOutputElement>("#status")!;
-const providerSelect = form.elements.namedItem("provider") as HTMLSelectElement;
 const reasoningSelect = form.elements.namedItem("reasoningEffort") as HTMLSelectElement;
 const knownWordListSelect = form.elements.namedItem("knownWordList") as HTMLSelectElement;
 const ankiDeckSelect = form.elements.namedItem("ankiDeck") as HTMLSelectElement;
@@ -70,11 +67,10 @@ let jevController: ReturnType<typeof createConnectionController<GlossaSettings>>
 let aiController: ReturnType<typeof createConnectionController<GlossaSettings>> | undefined;
 let ankiController: ReturnType<typeof createConnectionController<AnkiSettings>> | undefined;
 let catalogController: ReturnType<typeof createAnkiCatalogController<AnkiSettings, { decks: string[]; modelNames: string[] }>> | undefined;
-let providerBeforeInput: AiSettings["provider"] | undefined;
 let formValidationError = false;
 const ankiFeedback = createFeedbackChannel();
 
-populateProviderSelect(providerSelect);
+const syncProvider = bindProviderSelect(form);
 populateReasoningEffortSelect(reasoningSelect);
 populateKnownWordSelect(knownWordListSelect);
 const validSteps = validateStepIdentities();
@@ -108,17 +104,6 @@ backButton.addEventListener("click", () => {
 });
 form.addEventListener("submit", (event) => event.preventDefault());
 form.addEventListener("input", editDraftFromForm);
-providerSelect.addEventListener("input", () => {
-  providerBeforeInput = draft?.value.ai.provider;
-});
-providerSelect.addEventListener("change", () => {
-  if (!draft) return;
-  const provider = readFormInput(form, "provider") as AiSettings["provider"];
-  const previousProvider = providerBeforeInput ?? draft.value.ai.provider;
-  providerBeforeInput = undefined;
-  applyProviderChange(form, previousProvider, provider);
-  editDraftFromForm();
-});
 testJevButton.addEventListener("click", () => {
   if (canRunSettingsOperation()) jevController?.test();
 });
@@ -316,6 +301,7 @@ function syncDraftFromForm(): GlossaSettings | undefined {
   try {
     next = readSettingsForm(form, draft.value, stepScope(currentStepId()));
   } catch (error) {
+    applyTranslationFields(form, draft.value);
     markFormInvalid(error);
     return undefined;
   }
@@ -356,7 +342,7 @@ async function loadSettings(): Promise<void> {
   draft = createSettingsDraft({ initial: settings, persist: persistSettings });
   formValidationError = false;
   writeSettingsForm(form, settings);
-  applyProviderFields(form, settings.ai.provider);
+  syncProvider();
   setSelectOptions(ankiDeckSelect, [settings.anki.deck], settings.anki.deck);
   setSelectOptions(ankiModelNameSelect, [settings.anki.modelName], settings.anki.modelName);
   setAnkiSelectsEnabled(false);
@@ -377,7 +363,7 @@ function acceptSavedSettings(settings: GlossaSettings): void {
 function renderSettings(previous: GlossaSettings): void {
   if (!draft) return;
   writeSettingsForm(form, draft.value, formValidationError ? previous : undefined);
-  applyProviderFields(form, draft.value.ai.provider);
+  syncProvider();
   updatePreview(draft.value);
   updateControllers(draft.value);
 }

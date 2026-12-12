@@ -20,11 +20,9 @@ import {
 import {
   writeAppearance,
   applyTranslationFields,
-  applyProviderChange,
-  applyProviderFields,
+  bindProviderSelect,
   pickExistingValue,
   populateKnownWordSelect,
-  populateProviderSelect,
   populateReasoningEffortSelect,
   readFormInput,
   readSettingsForm,
@@ -36,7 +34,7 @@ import {
 } from "../shared/settingsForm";
 import { createSettingsDraft, type SettingsDraft } from "../shared/settingsDraft";
 import { formatShortcutFromEvent, normalizeShortcut } from "../shared/shortcut";
-import { DEFAULT_SETTINGS, type AiSettings, type AnkiSettings, type GlossaSettings } from "../shared/types";
+import { DEFAULT_SETTINGS, type AnkiSettings, type GlossaSettings } from "../shared/types";
 import { userMessageForError } from "../shared/userMessages";
 import { createAnkiClient } from "../shared/services/ankiClient";
 import { createJevClient } from "../shared/services/jevClient";
@@ -78,7 +76,6 @@ const ankiStatus = document.querySelector<HTMLOutputElement>("#anki-status")!;
 const resetGlossPromptButton = document.querySelector<HTMLButtonElement>("#reset-gloss-prompt")!;
 const resetAnkiPromptButton = document.querySelector<HTMLButtonElement>("#reset-anki-prompt")!;
 const clearGlossCacheButton = document.querySelector<HTMLButtonElement>("#clear-gloss-cache")!;
-const providerSelect = form.elements.namedItem("provider") as HTMLSelectElement;
 const reasoningSelect = form.elements.namedItem("reasoningEffort") as HTMLSelectElement;
 let draft: SettingsDraft | undefined;
 let jevController: ReturnType<typeof createConnectionController<GlossaSettings>> | undefined;
@@ -87,10 +84,9 @@ let ankiController: ReturnType<typeof createConnectionController<AnkiSettings>> 
 let catalogController: ReturnType<typeof createAnkiCatalogController<AnkiSettings, { decks: string[]; modelNames: string[] }>> | undefined;
 let capturingShortcutName: "shortcutKey" | "translateShortcutKey" | undefined;
 let pendingShortcut = "";
-let providerBeforeInput: AiSettings["provider"] | undefined;
 let formValidationError = false;
 const ankiFeedback = createFeedbackChannel();
-populateProviderSelect(providerSelect);
+const syncProvider = bindProviderSelect(form);
 populateReasoningEffortSelect(reasoningSelect);
 populateKnownWordSelect(knownWordListSelect);
 const navigation = setupSectionNavigation();
@@ -111,17 +107,6 @@ document.getElementById("reset-appearance")!.addEventListener("click", () => {
 previewDark.addEventListener("click", () => {
   previewDark.setAttribute("aria-pressed", String(previewDark.getAttribute("aria-pressed") !== "true"));
   if (draft) updatePreview(draft.value);
-});
-
-providerSelect.addEventListener("input", () => {
-  providerBeforeInput = draft?.value.ai.provider;
-});
-providerSelect.addEventListener("change", () => {
-  const provider = readFormInput(form, "provider") as AiSettings["provider"];
-  const previousProvider = providerBeforeInput ?? draft?.value.ai.provider ?? provider;
-  providerBeforeInput = undefined;
-  applyProviderChange(form, previousProvider, provider);
-  editDraftFromForm();
 });
 
 testJevButton.addEventListener("click", () => {
@@ -212,6 +197,7 @@ function syncDraftFromForm(focusError = false, editedControl?: string): GlossaSe
     });
     next = readSettingsForm(form, draft.value, active);
   } catch (error) {
+    navigation.syncMode(applyTranslationFields(form, draft.value));
     markFormInvalid(error, focusError, editedControl);
     return undefined;
   }
@@ -267,7 +253,7 @@ function renderSettings(previous: GlossaSettings): void {
   if (capturingShortcutName !== "shortcutKey") shortcutCapture.textContent = readFormInput(form, "shortcutKey");
   if (capturingShortcutName !== "translateShortcutKey") translateShortcutCapture.textContent = readFormInput(form, "translateShortcutKey");
   if (formValidationError) setSaveState("error");
-  applyProviderFields(form, draft.value.ai.provider);
+  syncProvider();
   updatePreview(draft.value);
   updateControllers(draft.value);
 }
@@ -286,7 +272,7 @@ async function loadSettings(): Promise<void> {
     writeSettingsForm(form, settings);
     shortcutCapture.textContent = settings.shortcutKey;
     translateShortcutCapture.textContent = settings.translateShortcutKey;
-    applyProviderFields(form, settings.ai.provider);
+    syncProvider();
     setSelectOptions(ankiDeckSelect, [settings.anki.deck], settings.anki.deck);
     setSelectOptions(ankiModelNameSelect, [settings.anki.modelName], settings.anki.modelName);
     setAnkiSelectsEnabled(false);
@@ -338,8 +324,7 @@ function createControllers(settings: GlossaSettings): void {
 }
 
 function updateControllers(settings: GlossaSettings): void {
-  applyTranslationFields(form, settings);
-  navigation.syncMode(settings.translation.mode);
+  navigation.syncMode(applyTranslationFields(form, settings));
   aiController?.updateSettings(settings);
   jevController?.updateSettings(settings);
   ankiController?.updateSettings(settings.anki);

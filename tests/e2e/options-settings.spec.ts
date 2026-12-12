@@ -757,3 +757,47 @@ test("two extension settings windows retain unfinished entries while showing com
     await fixture.close();
   }
 });
+
+test("the privacy notice and service controls follow the chosen mode while another field is invalid", async ({ page }) => {
+  const settings: GlossaSettings = { ...DEFAULT_SETTINGS, translation: { ...DEFAULT_SETTINGS.translation, mode: "dictionary" } };
+  await loadOptions(page, settings);
+  const duration = page.locator("input[name=learningWindowDays]");
+  const mode = page.locator("[name=translationMode]");
+  const online = page.locator("#translation-section [data-online-settings]");
+  await duration.fill("0");
+  await mode.selectOption("dictionary-jev");
+  await expect(online).toBeVisible();
+  await expect(page.locator("[data-dictionary-settings]")).toBeVisible();
+  await expect(page.locator("#ai-section")).toBeVisible();
+  await expect(page.locator("[data-local-settings]")).toBeHidden();
+  const provider = page.locator("[name=provider]");
+  const endpoint = page.locator("[name=aiEndpoint]");
+  await provider.selectOption("glossa-backend");
+  await expect(endpoint).toHaveValue("http://127.0.0.1:8787");
+  await page.evaluate(initial => {
+    (Reflect.get(window, "__glossaUiFixture") as { emitSettings(next: GlossaSettings): void }).emitSettings({ ...initial, knownWordList: "gre" });
+  }, settings);
+  await expect(page.locator("[name=knownWordList]")).toHaveValue("gre");
+  await expect(mode).toHaveValue("dictionary-jev");
+  await expect(online).toBeVisible();
+  await expect(page.locator("[data-dictionary-settings]")).toBeVisible();
+  await expect(duration).toHaveValue("0");
+  await expect(provider).toHaveValue("glossa-backend");
+  await expect(page.locator("[name=apiKey]")).toBeHidden();
+  await provider.selectOption("openai-completions");
+  await expect(endpoint).toHaveValue("https://api.openai.com/v1/completions");
+  await expect(page.locator("[name=apiKey]")).toBeVisible();
+  await endpoint.fill("https://custom.invalid/inference");
+  await provider.selectOption("openai-responses");
+  await expect(endpoint).toHaveValue("https://custom.invalid/inference");
+  await mode.selectOption("dictionary");
+  await expect(online).toBeHidden();
+  await expect(page.locator("#ai-section")).toBeHidden();
+  await expect(page.locator("[data-local-settings]")).toBeVisible();
+  await page.locator("#save-settings").click();
+  await expect(duration).toBeFocused();
+  expect(await page.evaluate(() => {
+    const requests = (Reflect.get(window, "__glossaUiFixture") as { requests: { type: string }[] }).requests;
+    return requests.some(request => request.type === "settings.patch");
+  })).toBe(false);
+});
