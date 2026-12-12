@@ -42,6 +42,7 @@ export interface ScanOptions {
   forceRefreshKeys?: ReadonlySet<string>;
   minWordLength?: number;
   minContextChars?: number;
+  includeShortPassages?: boolean;
   requireRenderableRange?: boolean;
   requireViewportRange?: boolean;
 }
@@ -185,7 +186,11 @@ export async function scanDocumentTextInChunks(
         }
       }
       const context = await resolveSentenceContext(textNode, nodeStartOffset, nodeEndOffset);
-      if (!context || context.text.length < minContextChars) {
+      // A dictionary can define a single table cell or caption without
+      // sending sparse context to a model or decorating stray menu items.
+      if (!context || (context.text.length < minContextChars && !learning
+        && !(options.includeShortPassages && context.boundary instanceof Element
+          && context.boundary.matches("p,li,blockquote,dd,dt,figcaption,caption,td,th,h1,h2,h3,h4,h5,h6,article")))) {
         stats.rejectedByText += 1;
         continue;
       }

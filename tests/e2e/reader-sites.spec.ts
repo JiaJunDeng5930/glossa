@@ -119,3 +119,118 @@ test("preserves a backwards selection across wrapping, new labels and clearing",
   await expect(page.locator("[data-glossa-token]")).toHaveCount(0);
   expect(await selection()).toEqual(before);
 });
+
+test("keeps definitions, source links and print behavior on pages with restrictive policies and global resets", async ({ openReader }) => {
+  const page = await openReader(`
+    <style>
+      #post { font: italic 23px/1.2 Georgia; background: #212226; color: white; padding: 18px }
+      #post a { color: rgb(125, 199, 241); text-decoration: underline 2px }
+      #post *:not(a) {
+        padding: 0 !important; background: none !important; margin: 0 !important;
+        display: inline !important; white-space: inherit !important; position: static !important;
+        overflow: visible !important; font: inherit !important;
+      }
+      #post [role=button] { display: none !important; pointer-events: none !important }
+      #post *::before, #post *::after { content: none !important; display: none !important }
+    </style>
+    <article id="post">We saw a <a href="#harbor">crane</a> by the lighthouse.</article>
+    <button>Continue</button><div id="harbor"></div>`, {
+    csp: "default-src 'none'; style-src 'unsafe-inline'; connect-src 'none'; require-trusted-types-for 'script'"
+  });
+  await page.keyboard.press("Alt+g");
+  const word = page.locator('a [data-glossa-surface=crane]');
+  const label = word.locator('glossa-label');
+  const source = word.locator('glossa-source');
+  await expect(label).toHaveAttribute("role", "button");
+  await expect(label).toBeVisible();
+  expect(await label.evaluate(node => {
+    const before = getComputedStyle(node, "::before");
+    return before.display !== "none" && before.content !== "none" && before.content !== '""';
+  })).toBe(true);
+  expect(await source.evaluate(node => {
+    const style = getComputedStyle(node);
+    return [style.fontStyle, style.fontSize, style.color, style.textDecorationLine];
+  })).toEqual(["italic", "23px", "rgb(125, 199, 241)", "underline"]);
+  const labelBox = (await label.boundingBox())!;
+  const sourceBox = (await source.boundingBox())!;
+  expect(labelBox.y + labelBox.height).toBeLessThanOrEqual(sourceBox.y + 1);
+  await label.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  expect(new URL(page.url()).hash).toBe("");
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("glossa-label:visible")).toHaveCount(0);
+  await expect(page.locator("[data-glossa-expanded-gloss]")).not.toBeVisible();
+  await expect(page.locator("article")).toHaveText("We saw a crane by the lighthouse.");
+  await page.emulateMedia({ media: "screen" });
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(label).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.locator("body > button").focus();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("body > button")).toBeFocused();
+  await source.click();
+  expect(new URL(page.url()).hash).toBe("#harbor");
+});
+
+test("respects clipping through nested markup and leaves editor and control subtrees intact", async ({ openReader }) => {
+  const page = await openReader(`
+    <style>
+      .clipped { width: 8em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+      .preview { width: 8em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
+      .flex { display: flex; gap: 16px }
+      .matrix { display: grid; grid-template-columns: 1fr 1fr; }
+      .pass { display: contents }
+    </style>
+    <article>
+      <div class="clipped"><a href="#"><b>lighthouse and harbor</b></a></div>
+      <div class="preview"><i>glacier</i> in a <span>quasar</span> photograph.</div>
+      <div class="flex"><span class="pass">nebula</span><p>crane</p></div>
+      <div class="matrix">quartz<p>archive</p></div>
+      <nav>compass</nav><pre>falcon</pre><code>reef</code>
+      <div contenteditable><span>keystone</span></div>
+      <label role="textbox">heron</label><button>spruce</button>
+      <aside aria-hidden="true">thunderstorm</aside><span translate="no">cabinet</span>
+    </article>`);
+  const protectedElements = page.locator(".clipped,.preview,.pass,nav,pre,code,[contenteditable],label,button,aside,span[translate=no]");
+  const before = await protectedElements.evaluateAll(nodes => nodes.map(node => node.outerHTML));
+  await page.keyboard.press("Alt+g");
+  for (const word of ["archive", "crane"]) {
+    await expect(page.locator('[data-glossa-surface="' + word + '"]')).toHaveAttribute("data-glossa-status", "ready");
+  }
+  await expect(page.locator("article glossa-word")).toHaveCount(2);
+  expect(await protectedElements.evaluateAll(nodes => nodes.map(node => node.outerHTML))).toEqual(before);
+});
+
+test("keeps labels aligned in narrow tables, mixed-direction lists and zoomed columns", async ({ openReader }) => {
+  const page = await openReader(`
+    <style>
+      article { zoom: 1.25; line-height: 1.05 }
+      table { table-layout: fixed; width: 100% }
+      td { width: 33%; overflow-wrap: anywhere; padding: 0 }
+      .columns { columns: 2; column-gap: 10px; overflow-wrap: anywhere }
+      li { list-style-position: inside }
+    </style>
+    <article>
+      <table><tr><td>lighthouse</td><td>glacier</td><td>harbor</td></tr></table>
+      <ul dir="rtl"><li>الشمس crane تشرق</li></ul>
+      <div class="columns"><p>A quasar.</p><p>The archive.</p></div>
+    </article>`, { width: 360 });
+  const text = await page.locator("article").textContent();
+  await page.keyboard.press("Alt+g");
+  await expect(page.locator('glossa-word[data-glossa-status=ready]')).toHaveCount(6);
+  const errors = await page.locator("glossa-word").evaluateAll(words => words.map(word => {
+    const label = word.querySelector("glossa-label")!.getBoundingClientRect();
+    const source = word.querySelector("glossa-source")!.getBoundingClientRect();
+    const parent = word.parentElement!.getBoundingClientRect();
+    const within = label.left >= parent.left - 1 && label.right <= parent.right + 1;
+    const aligned = Math.abs((label.left + label.right) - (source.left + source.right)) < 4;
+    if (!within || !aligned || label.width === 0 || label.height === 0 || label.bottom > source.top + 1) {
+      return { word: word.textContent, label: label.toJSON(), source: source.toJSON(), within, aligned };
+    }
+  }).filter(Boolean));
+  expect(errors).toEqual([]);
+  expect(await page.locator("article").textContent()).toBe(text);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

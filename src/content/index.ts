@@ -275,6 +275,7 @@ async function boot(): Promise<void> {
           viewport,
           learningUntil,
           hiddenSentences,
+          includeShortPassages: scanSettings.translation.mode === "dictionary",
           scanVersion: version,
           requireRenderableRange: true,
           requireViewportRange: true,

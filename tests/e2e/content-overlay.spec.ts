@@ -2889,7 +2889,7 @@ for (const viewportWidth of [1440, 390, 320]) {
       await responsiveGloss.evaluate(node => {
         // A wide source makes the viewport, rather than the source width,
         // the limiting factor for this label.
-        (node as HTMLElement).style.fontSize = '52px';
+        node.parentElement!.style.fontSize = '52px';
         (node as HTMLElement).style.setProperty('--glossa-font-size', '20px');
       });
       await expect(responsiveLabel).not.toHaveAttribute('role');
