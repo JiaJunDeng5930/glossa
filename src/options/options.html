@@ -231,11 +231,14 @@
       <dialog id="known-words-dialog" aria-labelledby="known-words-dialog-heading">
         <header>
           <h2 id="known-words-dialog-heading">已掌握词汇</h2>
+          <output id="known-words-status" role="status"></output>
+          <button id="words-retry" type="button" class="text-action" hidden>重新读取</button>
           <button id="close-known-words" type="button" aria-label="关闭已掌握词汇">×</button>
         </header>
         <div class="word-filters">
-          <input id="known-words-search" aria-label="搜索已掌握词汇" type="search" placeholder="输入单词或部分字母" autocomplete="off" autofocus>
-          <nav id="known-words-nav" aria-label="按首字母筛选"></nav>
+          <input id="known-words-search" aria-label="搜索已掌握词汇" type="search" placeholder="搜索单词" autocomplete="off" autofocus>
+          <div id="known-words-nav" role="toolbar" aria-label="按首字母筛选" hidden></div>
+          <select id="known-words-initial" aria-label="按首字母筛选" hidden></select>
         </div>
         <div id="known-words-list" aria-label="已掌握词汇" role="list" tabindex="0"></div>
         <div class="results-footer">
@@ -249,8 +252,6 @@
           <input id="known-word-input" aria-label="添加已掌握词汇" placeholder="输入已掌握的英文单词" autocomplete="off">
           <button id="add-known-word" class="secondary-action" type="submit">添加</button>
           <button id="clear-known-words" class="text-action" type="button">清空已掌握词汇</button>
-          <output id="known-words-status" role="status"></output>
-          <button id="words-retry" type="button" class="text-action" hidden>重新读取</button>
         </form>
       </dialog>
     </main>

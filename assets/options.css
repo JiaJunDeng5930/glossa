@@ -114,12 +114,17 @@
 .preference + .preference { border-top: 1px solid #dcdad0; padding-top: 19px; margin-top: 19px; }
 .preference-line > button { flex: none; }
 .preference-line > select { width: min(48%, 245px); }
-.with-unit { display: flex; align-items: center; width: 145px; gap: 12px; }
-.with-unit > span { color: var(--muted); font-size: 14px; flex: none; }
+.with-unit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  width: min(145px, 100%);
+  flex: none;
+  gap: 6px 12px;
+}
+.with-unit > span:not(.field-error) { color: var(--muted); font-size: 14px; }
 .with-unit input[type=number] { text-align: right; }
-.with-unit:has(.field-error) { flex-wrap: wrap; width: 200px; gap: 4px; }
-.with-unit:has(.field-error) input { max-width: calc(100% - 40px); }
-.with-unit .field-error { order: 2; }
+.with-unit .field-error { grid-column: 1 / -1; grid-row: 2; font-weight: 400; overflow-wrap: anywhere; }
 .field-error { color: var(--red); font-size: 13px; }
 .field-error:empty { display: none; }
 .switch-field { cursor: pointer; }
@@ -219,12 +224,20 @@
 #known-words-dialog::backdrop { background: #17181457; }
 #known-words-dialog header, .results-footer, .known-word-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 #known-words-dialog header { padding: 14px 0; }
-#known-words-dialog h2 { font-size: 25px; }
+#known-words-dialog h2 { font-size: 25px; white-space: nowrap; }
+#known-words-status { margin-left: auto; }
+#words-retry, #close-known-words { flex: none; }
 #close-known-words { font-size: 25px; width: 40px; height: 40px; border-radius: 4px; }
 #close-known-words:hover { background: #E9E6DC; }
 .word-filters { padding-bottom: 13px; }
-#known-words-nav { display: flex; gap: 4px; overflow-x: auto; padding: 4px; margin: 8px -4px -4px; }
-#known-words-nav button { flex: none; color: var(--muted); font-size: 13px; padding: 5px 8px; border-radius: 4px; min-width: 30px; }
+#known-words-initial { display: none; }
+#known-words-nav { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+#known-words-nav button { color: var(--muted); font-size: 14px; padding: 5px 8px; border-radius: 4px; min-width: 34px; }
+#known-words-nav button:focus-visible { outline-offset: 0; }
+@media (width > 700px) and (height > 520px) {
+  #known-words-nav:has(button:nth-child(15)) { display: grid; grid-template-columns: repeat(14, 1fr); }
+  #known-words-nav button:first-child { grid-row: span 2; align-self: center; padding-inline: 5px; }
+}
 #known-words-nav button:hover { background: var(--paper); }
 #known-words-nav button[aria-pressed="true"] { color: var(--raised); background: var(--sea); }
 #known-words-list {
@@ -248,8 +261,6 @@
   padding: 15px 0;
   border-top: 1px solid var(--line);
 }
-#known-words-status { grid-column: 1 / -1; }
-#words-retry { justify-self: start; }
 @media (width <= 1030px) {
   :root { --edge: 4vw; }
   .settings-shell { gap: 32px; grid-template-columns: 166px minmax(0, 1fr); }
@@ -285,10 +296,16 @@
   .settings-panel h2 { font-size: 25px; margin-bottom: 19px; }
   .field-grid { gap: 17px; }
 }
+@media (width <= 700px), (height <= 520px) {
+  .word-filters { display: flex; gap: 10px; }
+  #known-words-nav { display: none; }
+  #known-words-initial { display: block; flex: none; width: auto; }
+}
 @media (width <= 540px) {
   .workspace-header { gap: 10px; }
   .preference-line, .operation { flex-wrap: wrap; gap: 10px; }
   .preference-line > select { width: 100%; }
+  .with-unit { width: 100%; grid-template-columns: minmax(0, 115px) auto; }
   .switch-field { gap: 14px; }
   .preference-line, .switch-field, .shortcuts h3 { font-size: 15px; }
   .preference-line .field-help, .preference .field-help { font-size: 13px; }
@@ -302,7 +319,10 @@
   #known-words-dialog header { padding-block: 9px; }
   #known-word-form { grid-template-columns: 1fr auto; gap: 7px; padding-block: 11px; }
   #clear-known-words { justify-self: start; grid-column: 1; font-size: 13px; min-height: 30px; padding: 4px 0; }
-  #known-words-status { grid-column: 1 / -1; }
+  #known-words-status { font-size: 13px; }
+  #known-words-dialog header:has([data-state="error"]) { flex-wrap: wrap; }
+  #known-words-status[data-state="error"] { order: 1; flex: 1 0 65%; margin-left: 0; }
+  #words-retry { order: 2; }
   #words-pages { flex: none; }
   #words-pages button { padding: 4px; }
 }
@@ -323,6 +343,11 @@
   .workspace-header h1 { font-size: 26px; }
   #known-words-dialog { height: 100dvh; width: 100%; border-radius: 0; }
   #known-words-dialog header { padding: 3px 0; }
+}
+@media (height <= 400px) {
+  .word-filters { padding-bottom: 8px; }
+  .results-footer, #words-pages button { min-height: 34px; }
+  #known-word-form { padding-block: 7px; row-gap: 5px; }
 }
 @media (forced-colors: active) {
   .switch-field input { appearance: auto; width: 22px; height: 22px; }
