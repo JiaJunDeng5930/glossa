@@ -7,6 +7,9 @@ import { createSelectionController } from "../../src/content/selection";
 import { createSourceFingerprint, type ScannedToken } from "../../src/content/scanner";
 import { createTranslationShortcutHandler } from "../../src/content/translationShortcut";
 
+// jsdom dispatches synthetic input. Browser tests cover the origin check.
+vi.mock("../../src/content/userInput", () => ({ isUserInput: () => true }));
+
 describe("runtime state-machine contracts: content and UI", () => {
   let originalPart: PropertyDescriptor | undefined;
 

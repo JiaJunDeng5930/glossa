@@ -181,6 +181,13 @@ test("a fresh install reads offline, opens alternate senses and creates one orig
     await page.goto(http.pageUrl);
     await expect(page.locator("#glossa-overlay")).toBeAttached();
     await context.setOffline(true);
+    const simulated = await page.evaluate(() => {
+      const shortcut = new KeyboardEvent("keydown", { key: "g", altKey: true, bubbles: true, cancelable: true });
+      document.dispatchEvent(shortcut);
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Alt", altKey: true, bubbles: true }));
+      return { shortcut: shortcut.defaultPrevented, selecting: document.documentElement.hasAttribute("data-glossa-selecting") };
+    });
+    expect(simulated).toEqual({ shortcut: false, selecting: false });
     await page.keyboard.press("Alt+g");
     const word = page.locator('[data-glossa-surface="crane"]');
     await expect(word).toHaveAttribute("data-glossa-display", "鹤、起重机");
@@ -268,6 +275,8 @@ test("a hold and click can add words from a flex row or a control without turnin
     expect(await button.boundingBox()).toEqual(initial);
     await holdClick("main", 2, 7);
     const duplicate = page.getByRole("dialog", { name: "再次加入 Anki" });
+    await expect(duplicate).toBeVisible();
+    await duplicate.getByRole("button", { name: "再加一张" }).evaluate(button => (button as HTMLElement).click());
     await expect(duplicate).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(duplicate).toHaveCount(0);

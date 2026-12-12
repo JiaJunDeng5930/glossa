@@ -1,3 +1,4 @@
+import { isUserInput } from "./userInput";
 import { textPointFromCoordinates } from "./range";
 import { normalizeLemma } from "../core/state";
 import { isShortcutRelease, matchesShortcut } from "../shared/shortcut";
@@ -52,6 +53,7 @@ export function createSelectionController(options: SelectionControllerOptions): 
 
   // A held shortcut owns pointer input; any second key exits the hold so page and extension chords resolve normally.
   const onKeyDown = (event: KeyboardEvent) => {
+    if (!isUserInput(event)) return;
     if (!event.isComposing && matchesShortcut(event, shortcutKey) && !isEditing(event)) {
       setActive(true);
       consumeEvent(event);
@@ -62,6 +64,7 @@ export function createSelectionController(options: SelectionControllerOptions): 
     }
   };
   const onKeyUp = (event: KeyboardEvent) => {
+    if (!isUserInput(event)) return;
     if (active && isShortcutRelease(event, shortcutKey)) {
       setActive(false);
       consumeEvent(event);
@@ -72,7 +75,7 @@ export function createSelectionController(options: SelectionControllerOptions): 
     }
   };
   const onClick = (event: MouseEvent) => {
-    if (!active) {
+    if (!isUserInput(event) || !active) {
       return;
     }
     const path = event.composedPath();

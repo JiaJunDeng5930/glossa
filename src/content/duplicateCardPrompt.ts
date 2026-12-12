@@ -1,3 +1,4 @@
+import { isUserInput } from "./userInput";
 import { isDarkSurface } from "./pageTheme";
 
 export const duplicatePromptStyle = `
@@ -122,7 +123,9 @@ export function createDuplicateCardPrompt(shadow: ShadowRoot) {
       }
       cancelPending = () => finish(false);
       const options = { signal: events.signal };
-      confirm.addEventListener("click", () => finish(true), options);
+      confirm.addEventListener("click", event => {
+        if (isUserInput(event)) finish(true);
+      }, options);
       dismiss.addEventListener("click", cancel, options);
       prompt.addEventListener("keydown", event => {
         if (event.key !== "Escape") return;
