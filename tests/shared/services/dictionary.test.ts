@@ -48,8 +48,8 @@ describe("ECDICT dictionary", () => {
 
   it("compiles the seven presets with confirmed forms without hiding unrelated headwords", async () => {
     expect(readingLists.size).toBe(KNOWN_WORD_LISTS.length);
-    for (const { file, id } of KNOWN_WORD_LISTS) {
-      const original = (await readFile(resolve("assets/known-wordlists", id + ".txt"), "utf8")).toLowerCase().trim().split(/\s+/);
+    for (const { file, source, id } of KNOWN_WORD_LISTS) {
+      const original = (await readFile(resolve(source), "utf8")).toLowerCase().trim().split(/\s+/);
       const compiled = new Set(readingLists.get(basename(file))!.trim().split("\n"));
       expect(original.filter(word => !compiled.has(word))).toEqual([]);
       expect(compiled.size).toBeGreaterThan(original.length);

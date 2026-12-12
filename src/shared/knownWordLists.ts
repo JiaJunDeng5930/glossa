@@ -1,39 +1,19 @@
+function preset<Id extends string>(id: Id, label: string) {
+  return {
+    id, label,
+    source: `assets/known-wordlists/${id}.txt`,
+    file: `assets/known-wordlists/reading-${id}.txt`
+  } as const;
+}
+
 export const KNOWN_WORD_LISTS = [
-  {
-    id: "junior-high",
-    label: "初中课标词汇",
-    file: "assets/known-wordlists/reading-junior-high.txt"
-  },
-  {
-    id: "senior-high",
-    label: "高中课标词汇",
-    file: "assets/known-wordlists/reading-senior-high.txt"
-  },
-  {
-    id: "cet4",
-    label: "四级 4882 词",
-    file: "assets/known-wordlists/reading-cet4.txt"
-  },
-  {
-    id: "cet6",
-    label: "六级 5953 词",
-    file: "assets/known-wordlists/reading-cet6.txt"
-  },
-  {
-    id: "toefl",
-    label: "托福 6586 词",
-    file: "assets/known-wordlists/reading-toefl.txt"
-  },
-  {
-    id: "gre",
-    label: "GRE 10326 词",
-    file: "assets/known-wordlists/reading-gre.txt"
-  },
-  {
-    id: "coca-20000",
-    label: "COCA 20000 高频词",
-    file: "assets/known-wordlists/reading-coca-20000.txt"
-  }
+  preset("junior-high", "初中课标词汇"),
+  preset("senior-high", "高中课标词汇"),
+  preset("cet4", "四级 4882 词"),
+  preset("cet6", "六级 5953 词"),
+  preset("toefl", "托福 6586 词"),
+  preset("gre", "GRE 10326 词"),
+  preset("coca-20000", "COCA 20000 高频词")
 ] as const;
 
 export type KnownWordListId = typeof KNOWN_WORD_LISTS[number]["id"];

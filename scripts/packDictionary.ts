@@ -86,7 +86,7 @@ export function compileReadingLists(
     const words = new Set(preset);
     for (const base of preset) for (const word of forms.get(base) ?? []) words.add(word);
     addAuxiliaries(words);
-    output.set("reading-" + file, [...words].sort().join("\n") + "\n");
+    output.set(file, [...words].sort().join("\n") + "\n");
   }
   return output;
 }
