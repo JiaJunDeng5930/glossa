@@ -74,18 +74,19 @@ describe("ECDICT dictionary", () => {
     const client = dictionary(fetchImpl);
     expect(await client.lookup(lookupWord("glossanonexistentword"))).toEqual({ kind: "missing" });
     expect(await client.lookup(lookupWord("1+2"))).toEqual({ kind: "missing" });
-    expect(fetchImpl.mock.calls.map(([url]) => basename(String(url)))).toEqual(["common.bin", "g.bin"]);
+    expect(fetchImpl.mock.calls.map(([url]) => basename(String(url)))).toEqual(["common.bin"]);
   });
 
-  it("finds uncommon words in a shared initial file and retries just that file after failure", async () => {
+  it("shares a rare word read and retries just that file after failure", async () => {
     const fetchImpl = assetFetch();
     const client = dictionary(fetchImpl);
     await client.lookup(lookupWord("bank"));
     fetchImpl.mockImplementationOnce(async () => new Response("unavailable", { status: 503 }));
     await expect(client.lookup(lookupWord("anisotropy"))).rejects.toMatchObject({ payload: { status: 503 } });
-    const results = await Promise.all(["anisotropy", "anisotropic"].map(word => client.lookup(lookupWord(word))));
+    const results = await Promise.all(["anisotropy", "anisotropy"].map(word => client.lookup(lookupWord(word))));
     expect(results.map(result => result.kind)).toEqual(["found", "found"]);
-    expect(fetchImpl.mock.calls.map(([url]) => basename(String(url)))).toEqual(["common.bin", "a.bin", "a.bin"]);
+    const urls = fetchImpl.mock.calls.map(([url]) => basename(String(url)));
+    expect(urls).toEqual(["common.bin", expect.stringMatching(/^words-.*[.]bin$/), urls[1]]);
   });
 
   it("reports asset failures as diagnostics and retries the next lookup", async () => {

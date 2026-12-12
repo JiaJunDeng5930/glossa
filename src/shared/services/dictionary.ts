@@ -1,4 +1,4 @@
-import { DictionaryTable, type DictionaryEntry } from "./dictionaryTable";
+import { DictionaryTable, partitionName, wordHash, type DictionaryEntry } from "./dictionaryTable";
 import manifest from "../../../assets/dictionaries/ecdict/manifest.json" with { type: "json" };
 import { createDiagnosticError, diagnosticErrorFrom } from "../errors";
 
@@ -52,7 +52,7 @@ export class EcdictDictionary implements Dictionary {
       const headword = pending.shift()!;
       if (visited.has(headword) || !/^[a-z]+(?:[-'][a-z]+)*$/.test(headword)) continue;
       visited.add(headword);
-      const entry = await this.find("common", headword, signal) ?? await this.find(headword[0]!, headword, signal);
+      const entry = await this.find("common", headword, signal);
       if (!entry) continue;
       const [translations, bases] = entry;
       for (const [translationIndex, translation] of translations.entries()) {
@@ -85,7 +85,11 @@ export class EcdictDictionary implements Dictionary {
       this.rareSizes.set(name, bytes);
     }
     try {
-      return table.lookup(word);
+      const result = table.lookup(word);
+      if (result || name !== "common") return result;
+      const hash = wordHash(word);
+      if (table.rare && !table.rare.mayContain(hash)) return undefined;
+      return this.find(partitionName(hash), word, signal);
     } catch (error) {
       if (this.tables.get(name) === pending) this.evict(name);
       throw diagnosticErrorFrom(error, { reason: "invalid-response", message: "Invalid dictionary record", service: "dictionary" });

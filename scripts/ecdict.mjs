@@ -1,3 +1,4 @@
+import { partitionName, RareWords, wordHash } from "../src/shared/services/dictionaryTable.ts";
 import { encodeTable } from "./packDictionary.ts";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
@@ -82,8 +83,8 @@ async function generateAssets() {
 }
 
 /**
- * Keep common words and their inflections in a single file. Rarer entries
- * stay addressable by first letter. The choice of tier never filters a sense.
+ * Keep common words and their inflections in a single file. Hashing the
+ * remaining words keeps individual reads small even for frequent initials.
  */
 export async function packEcdictAssets() {
   const files = new Map();
@@ -95,22 +96,30 @@ export async function packEcdictAssets() {
     for (const word of (await readFile(resolve(lists, file), "utf8")).split(/\s+/)) frequent.add(word.toLowerCase());
   }
   const common = new Map();
-  const add = (name, entries) => {
+  const partitionsByName = new Map();
+  const rare = new RareWords();
+  const add = (name, entries, filter) => {
     const file = name + ".bin";
-    const bytes = new Uint8Array(encodeTable(entries));
+    const bytes = new Uint8Array(encodeTable(entries, filter));
     files.set(file, bytes);
     partitions[name] = { file, entries: entries.size, bytes: bytes.length, sha256: sha256(bytes) };
   };
-  const source = await checkEcdictAssets((initial, content) => {
-    const tail = new Map();
+  const source = await checkEcdictAssets((_initial, content) => {
     for (const [word, entry] of Object.entries(content)) {
       const match = frequent.has(word) || entry[1].some(base => frequent.has(base));
-      (match ? common : tail).set(word, entry);
+      if (match) common.set(word, entry);
+      else {
+        const hash = wordHash(word);
+        rare.add(hash);
+        const name = partitionName(hash);
+        if (!partitionsByName.has(name)) partitionsByName.set(name, new Map());
+        partitionsByName.get(name).set(word, entry);
+      }
     }
-    add(initial, tail);
   });
-  add("common", common);
-  const manifest = { ...source, format: 3, partitions };
+  add("common", common, rare);
+  for (const [name, entries] of partitionsByName) add(name, entries);
+  const manifest = { ...source, format: 4, partitions };
   files.set("manifest.json", JSON.stringify(manifest));
   return { source, files };
 }
