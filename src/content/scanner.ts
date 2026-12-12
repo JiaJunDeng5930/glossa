@@ -84,7 +84,7 @@ export async function scanDocumentTextInChunks(
   const sentenceIds = new WeakMap<Node, Map<number, string>>();
   let sentenceIndex = 0;
   let chunkIndex = 0;
-  let chunkStartedAt = nowMs();
+  let chunkStartedAt = 0;
   let chunkSentences: ScannedSentence[] = [];
   let chunkTokens: ScannedToken[] = [];
   const scanVersion = options.scanVersion ?? 0;
@@ -100,10 +100,7 @@ export async function scanDocumentTextInChunks(
 
   const flushChunk = async (): Promise<boolean> => {
     if (!shouldContinue()) return false;
-    if (chunkTokens.length === 0) {
-      chunkStartedAt = nowMs();
-      return true;
-    }
+    if (chunkTokens.length === 0) return true;
     const chunk: ScanChunk = {
       chunkIndex,
       sentences: chunkSentences,
@@ -112,9 +109,7 @@ export async function scanDocumentTextInChunks(
     chunkIndex += 1;
     chunkSentences = [];
     chunkTokens = [];
-    chunkStartedAt = nowMs();
-    const keepGoing = await onChunk(chunk);
-    return keepGoing !== false;
+    return await onChunk(chunk) !== false;
   };
 
   const sentenceIdFor = (context: SentenceContext): string => {
@@ -140,16 +135,8 @@ export async function scanDocumentTextInChunks(
     chunkSentences.push({ id: token.sentenceId, text: token.sentenceText, tokens: [token] });
   };
 
-  for (const textNode of textNodes) {
-    if (!shouldContinue()) return stats;
-    if (chunkTokens.length > 0 && nowMs() - chunkStartedAt >= maxChunkDelayMs && !await flushChunk()) return stats;
-    if (nowMs() - sliceStarted >= 8) { await yieldToPage(); sliceStarted = nowMs(); }
-    if (!textNode) continue;
-    stats.scannedTextNodes += 1;
-    const text = textNode.data;
-    for (const wordMatch of maskAddresses(text).matchAll(WORD_PATTERN)) {
-      if (!shouldContinue()) return stats;
-      if (nowMs() - sliceStarted >= 8) { await yieldToPage(); sliceStarted = nowMs(); }
+  function* eligibleWords(matches: Iterable<RegExpMatchArray>) {
+    for (const wordMatch of matches) {
       const surface = wordMatch[0];
       const lemma = normalizeLemma(surface);
       const learning = (options.learningUntil?.get(lemma) ?? 0) > scanTime;
@@ -163,6 +150,40 @@ export async function scanDocumentTextInChunks(
       }
       const nodeStartOffset = wordMatch.index ?? 0;
       const nodeEndOffset = nodeStartOffset + surface.length;
+      yield { surface, lemma, learning, nodeStartOffset, nodeEndOffset };
+    }
+  }
+
+  for (const textNode of textNodes) {
+    if (!shouldContinue()) return stats;
+    if (chunkTokens.length > 0 && nowMs() - chunkStartedAt >= maxChunkDelayMs && !await flushChunk()) return stats;
+    if (nowMs() - sliceStarted >= 8) { await yieldToPage(); sliceStarted = nowMs(); }
+    if (!textNode) continue;
+    stats.scannedTextNodes += 1;
+    const text = textNode.data;
+    // Rendered labels can move an entire chapter. Finish measuring its
+    // visible words before publishing the first batch that splits this node.
+    const measureChapter = probe && options.requireViewportRange && text.length > 4096;
+    const matches = measureChapter
+      ? wordsInVisibleBlocks(textNode, text, probe, clipFor(textNode, clipping))
+      : maskAddresses(text).matchAll(WORD_PATTERN);
+    const candidates = eligibleWords(matches);
+    const measured = [];
+    if (measureChapter) {
+      for (const word of candidates) {
+        if (nowMs() - sliceStarted >= 8) {
+          await yieldToPage();
+          sliceStarted = nowMs();
+          if (!shouldContinue() || !textNode.isConnected || textNode.data !== text) return stats;
+        }
+        const range = { node: textNode, start: word.nodeStartOffset, end: word.nodeEndOffset };
+        if (hasRenderableRange(probe, range, clipping)) measured.push(word);
+        else stats.rejectedByVisibility++;
+      }
+    }
+    for (const { surface, lemma, learning, nodeStartOffset, nodeEndOffset } of measureChapter ? measured : candidates) {
+      if (!shouldContinue()) return stats;
+      if (nowMs() - sliceStarted >= 8) { await yieldToPage(); sliceStarted = nowMs(); }
       let count = lemmaCounts.get(lemma);
       if (count === undefined) {
         count = 0;
@@ -176,7 +197,7 @@ export async function scanDocumentTextInChunks(
         stats.rejectedByFrequency++;
         continue;
       }
-      if (probe) {
+      if (probe && !measureChapter) {
         const location = textNode.isConnected && nodeEndOffset <= textNode.length
           ? { node: textNode, start: nodeStartOffset, end: nodeEndOffset }
           : registry.locate({ textNode, nodeStartOffset, nodeEndOffset, surface });
@@ -228,6 +249,9 @@ export async function scanDocumentTextInChunks(
         ...(forceRefresh ? { forceRefresh: true } : {})
       };
       registry.register(token, probe !== undefined);
+      // An expensive first measurement should not force a batch containing
+      // only one label and a second layout of the whole chapter.
+      if (!chunkTokens.length) chunkStartedAt = nowMs();
       appendToken(token);
       chunkTokens.push(token);
       lemmaCounts.set(lemma, count + 1);
@@ -314,6 +338,47 @@ function hasMeaningfulText(text: string | null): boolean {
 }
 
 interface ClipBox { left: number; right: number; top: number; bottom: number }
+
+// Some ebook viewers store an entire chapter in one Text node. A range
+// probe for every offscreen word makes a jump to the end linear in words.
+// Split by geometry first. Bounds can span several columns or bidi runs,
+// so reject only disjoint rectangles and still verify each candidate.
+function* wordsInVisibleBlocks(node: Text, text: string, probe: Range, clip: ClipBox): Generator<RegExpMatchArray> {
+  const blocks: { start: number; end: number }[] = [];
+  function visit(start: number, end: number): void {
+    probe.setStart(node, start);
+    probe.setEnd(node, end);
+    const rect = probe.getBoundingClientRect();
+    if (!inView(rect, clip)) return;
+    if (end - start > 1024 && (rect.top < clip.top || rect.bottom > clip.bottom || rect.left < clip.left || rect.right > clip.right)) {
+      const mid = (start + end) >>> 1;
+      visit(start, mid);
+      visit(mid, end);
+      return;
+    }
+    const last = blocks.at(-1);
+    if (last?.end === start) last.end = end;
+    else blocks.push({ start, end });
+  }
+  // Finish all geometry reads before any streamed result can split the node.
+  visit(0, text.length);
+  if (!blocks.length) return;
+  const masked = maskAddresses(text);
+  const pattern = new RegExp(WORD_PATTERN);
+  for (const { start, end } of blocks) {
+    // Keep lookbehind and the whole word on either side of a split.
+    let from = start;
+    while (from > pattern.lastIndex && /[A-Za-z'’-]/.test(masked[from - 1]!)) from--;
+    pattern.lastIndex = Math.max(pattern.lastIndex, from);
+    while (pattern.lastIndex < end) {
+      const previous = pattern.lastIndex;
+      const match = pattern.exec(masked);
+      if (!match) return;
+      if (match.index >= end) { pattern.lastIndex = previous; break; }
+      yield match;
+    }
+  }
+}
 
 function hasRenderableRange(
   probe: Range,

@@ -3,12 +3,25 @@ import { createSentenceContextResolver } from './context';
 import { isReadableText, type ReadingPolicy } from './readability';
 
 interface Segment { node: Text; start: number; end: number }
+// Splits keep the segments ordered. A chapter can accumulate hundreds of
+// them as the reader scrolls, even though a new word only needs one.
+function segmentIndex(segments: readonly { start: number; end: number }[], start: number, end: number): number {
+  let left = 0, right = segments.length;
+  while (left < right) {
+    const mid = (left + right) >>> 1;
+    if (segments[mid]!.end < end) left = mid + 1;
+    else right = mid;
+  }
+  return left < segments.length && segments[left]!.start <= start ? left : -1;
+}
+
 interface Source {
   original: Text;
   segments: Segment[];
   occurrences: Map<string, string>;
   wrappers: number;
   initial?: string;
+  snapshot?: { revision: number; text: string };
   guard?: Text;
 }
 interface Slice { source: Source; start: number; end: number }
@@ -79,6 +92,7 @@ export class OccurrenceRegistry {
     return { source: slice.source, start: slice.start + start, end: slice.start + end };
   }
   private synchronizeSource(source: Source): void {
+    if (source.snapshot?.revision === this.sourceRevision) return;
     if (!source.segments.some(segment => segment.end - segment.start !== (segment.node.isConnected ? segment.node.length : 0))) return;
     const prior = source.segments.map(segment => ({ start: segment.start, end: segment.end }));
     let offset = 0;
@@ -94,7 +108,7 @@ export class OccurrenceRegistry {
     const relocated = new Map<string, string>();
     for (const [key, id] of source.occurrences) {
       const [start, end, surface] = JSON.parse(key) as [number, number, string];
-      const index = prior.findIndex(segment => start >= segment.start && end <= segment.end);
+      const index = segmentIndex(prior, start, end);
       if (index < 0) continue;
       const shift = source.segments[index]!.start - prior[index]!.start;
       relocated.set(JSON.stringify([start + shift, end + shift, surface]), id);
@@ -210,6 +224,7 @@ export class OccurrenceRegistry {
     this.contextResolvers.clear();
   }
   identify(node: Text, start: number, end: number, surface: string): string {
+    this.invalidateContexts(this.mutationObserver.takeRecords());
     const slice = this.slice(node, start, end);
     const key = JSON.stringify([slice.start, slice.end, surface]);
     let id = slice.source.occurrences.get(key);
@@ -224,7 +239,6 @@ export class OccurrenceRegistry {
   register(token: ScannedToken, visible = false): ScannedToken {
     if (this.verifiedRevisions.has(token)) return token;
     this.invalidateContexts(this.mutationObserver.takeRecords());
-    this.slice(token.textNode, 0, token.textNode.length);
     const slice = this.slice(token.textNode, token.nodeStartOffset, token.nodeEndOffset);
     if (token.sourceFingerprint === fingerprint(token.textNode.data, token.nodeStartOffset, token.nodeEndOffset)) {
       const current = this.sourcePosition(slice);
@@ -252,8 +266,9 @@ export class OccurrenceRegistry {
   }
   locate(token: Pick<ScannedToken, "textNode" | "nodeStartOffset" | "nodeEndOffset" | "surface">): { node: Text; start: number; end: number } | undefined {
     const slice = this.slice(token.textNode, token.nodeStartOffset, token.nodeEndOffset);
-    const segment = slice.source.segments.find((part) => part.node.isConnected && part.start <= slice.start && part.end >= slice.end);
-    if (!segment) return undefined;
+    const { segments } = slice.source;
+    const segment = segments[segmentIndex(segments, slice.start, slice.end)];
+    if (!segment?.node.isConnected) return undefined;
     const start = slice.start - segment.start;
     const end = slice.end - segment.start;
     if (segment.node.data.slice(start, end) !== token.surface) return undefined;
@@ -280,13 +295,15 @@ export class OccurrenceRegistry {
     return true;
   }
   private sourcePosition(slice: Slice): { text: string; start: number; end: number } {
-    let text = '', start = slice.start, end = slice.end;
-    for (const part of slice.source.segments) {
-      if (slice.start >= part.start && slice.start < part.end) start = text.length + slice.start - part.start;
-      if (slice.end > part.start && slice.end <= part.end) end = text.length + slice.end - part.start;
-      text += part.node.isConnected ? part.node.data : '';
+    // Registry splits only redistribute existing text. Build one source
+    // string per external revision instead of joining a whole chapter for
+    // every fingerprint. synchronizeSource already accounts for shifted offsets.
+    const { source, start, end } = slice;
+    if (source.snapshot?.revision !== this.sourceRevision) {
+      const text = source.segments.map(part => part.node.isConnected ? part.node.data : "").join("");
+      source.snapshot = { revision: this.sourceRevision, text };
     }
-    return { text, start, end };
+    return { text: source.snapshot.text, start, end };
   }
 
   wrap(token: ScannedToken, handles: SourceHandles): boolean {
@@ -296,7 +313,9 @@ export class OccurrenceRegistry {
     const parent = node.parentNode;
     if (!parent) return false;
     const slice = this.slice(node, 0, node.length);
-    const old = slice.source.segments.find((part) => part.node === node)!;
+    const index = segmentIndex(slice.source.segments, slice.start, slice.end);
+    const old = slice.source.segments[index];
+    if (old?.node !== node) return false;
     const restoreSelection = this.preserveSelection(slice.source);
     const keepOriginal = node === slice.source.original;
     if (slice.source.wrappers++ === 0) slice.source.initial = slice.source.original.data;
@@ -308,7 +327,7 @@ export class OccurrenceRegistry {
     next.push({ node: surface, start: old.start + start, end: old.start + end });
     if (after.length) next.push({ node: after, start: old.start + end, end: old.end });
     for (const part of next) this.slices.set(part.node, { source: slice.source, start: part.start, end: part.end });
-    slice.source.segments.splice(slice.source.segments.indexOf(old), 1, ...next);
+    slice.source.segments.splice(index, 1, ...next);
     this.tokens.set(token.id, token);
     this.handles.set(token.id, { ...handles, source: slice.source });
     this.wrappers.set(handles.wrapper, token.id);
