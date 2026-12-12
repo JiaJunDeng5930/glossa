@@ -1,6 +1,7 @@
 import { createCandidateRecord, markRecordClicked, normalizeLemma, vocabularyKey } from "../core/state";
 import type { AnkiCard, CardedWordRecord, GlossaSettings, GlossCacheEntry, VocabularyRecord, VocabularyState } from "../shared/types";
-import { mergeStoredSettings, settingsOverrides, type StoredGlossaSettings } from "../shared/settings";
+import { settingsOverrides } from "../shared/settings";
+import { readChromeSettings } from "./settings";
 
 export interface KeyValueStore<T> {
   get(key: string): Promise<T | undefined>;
@@ -90,30 +91,11 @@ async function resetCardHistory(): Promise<void> {
 
 function createChromeSettingsStore(): SettingsStore {
   return {
-    async get() {
-      const runtimeSettings = await readChromeLocal<StoredGlossaSettings>("settings");
-      return mergeStoredSettings(runtimeSettings);
-    },
+    get: readChromeSettings,
     async set(value) {
       await writeChromeLocal("settings", settingsOverrides(value));
     }
   };
-}
-
-function readChromeLocal<T>(key: string): Promise<T | undefined> {
-  if (!globalThis.chrome?.storage?.local) {
-    return Promise.resolve(undefined);
-  }
-  return new Promise((resolve, reject) => {
-    chrome.storage.local.get(key, (result) => {
-      const error = chrome.runtime.lastError;
-      if (error) {
-        reject(new Error(error.message));
-        return;
-      }
-      resolve(result[key] as T | undefined);
-    });
-  });
 }
 
 function writeChromeLocal<T>(key: string, value: T): Promise<void> {

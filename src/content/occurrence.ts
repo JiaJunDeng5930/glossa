@@ -52,12 +52,22 @@ export class OccurrenceRegistry {
   constructor(private doc: Document) {
     this.mutationObserver = new MutationObserver((records) => this.invalidateContexts(records));
     this.observe(doc);
-    doc.addEventListener("selectionchange", () => { this.selected = undefined; });
   }
+  private readonly selectionChanged = () => { this.selected = undefined; };
   observe(root: Node): void {
     if (this.roots.has(root)) return;
     this.roots.add(root);
+    if (root === this.doc) this.doc.addEventListener("selectionchange", this.selectionChanged);
     this.mutationObserver.observe(root, { subtree: true, childList: true, characterData: true });
+  }
+  disconnect(): void {
+    this.invalidateContexts(this.mutationObserver.takeRecords());
+    this.mutationObserver.disconnect();
+    this.doc.removeEventListener("selectionchange", this.selectionChanged);
+    this.roots = new WeakSet();
+    this.selected = undefined;
+    this.expectedMutations.length = 0;
+    this.invalidate();
   }
   mutate<T>(operation: () => T): T {
     this.invalidateContexts(this.mutationObserver.takeRecords());

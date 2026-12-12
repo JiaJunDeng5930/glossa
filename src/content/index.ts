@@ -1,3 +1,4 @@
+import { readChromeSettings } from "../storage/settings";
 import { loadKnownWords } from "../core/lexicon";
 import { glossScanConfigHash } from "../core/cache";
 import { trace } from "../shared/diagnostics";
@@ -14,6 +15,7 @@ import { createTranslationShortcutHandler } from "./translationShortcut";
 import { sendRuntimeRequest } from "../shared/runtimeClient";
 import { isExcludedBranch } from "./readability";
 import { ViewportText } from "./viewport";
+import { PageChanges } from "./pageChanges";
 import { occurrencesFor } from "./occurrence";
 import { createCardOperations } from "./cardOperations";
 
@@ -44,30 +46,29 @@ type TranslationControlHandler = RuntimeMessageListener;
 const translationControlOwner = createTranslationControlOwner();
 let bootFailureCleanup: (() => void) | undefined;
 
-async function boot(): Promise<void> {
-  bootFailureCleanup = () => translationControlOwner.close();
-  const settingsRequest = createContentMessage("settings.get", {});
-  let settingsResponse: BackgroundResponseMessage;
-  try {
-    settingsResponse = await runtimeMessage(settingsRequest);
-  } catch (error) {
-    if (isExtensionContextInvalidated(error)) {
-      translationControlOwner.close();
-      bootFailureCleanup = undefined;
-      throw error;
+async function readPageSettings(): Promise<GlossaSettings | undefined> {
+  // Opening an ordinary page should leave a suspended worker asleep. Use
+  // the message channel only if local reads aren't available to this frame.
+  if (globalThis.chrome?.storage?.local) {
+    try {
+      return await readChromeSettings();
+    } catch (error) {
+      if (isExtensionContextInvalidated(error)) throw error;
     }
-    reportError("settings.get", error, settingsRequest.requestId);
-    translationControlOwner.close();
-    bootFailureCleanup = undefined;
-    return;
   }
-  if (settingsResponse.type !== "settings.response") {
-    reportError("settings.get", settingsResponse.type === "error" ? settingsResponse.payload : new Error(`Unexpected settings response ${settingsResponse.type}`), settingsResponse.requestId);
-    translationControlOwner.close();
-    bootFailureCleanup = undefined;
-    return;
+  const request = createContentMessage("settings.get", {});
+  try {
+    const response = await runtimeMessage(request);
+    if (response.type === "settings.response") return response.payload.settings;
+    reportError("settings.get", response.type === "error" ? response.payload : new Error(`Unexpected settings response ${response.type}`), request.requestId);
+  } catch (error) {
+    if (isExtensionContextInvalidated(error)) throw error;
+    reportError("settings.get", error, request.requestId);
   }
-  let settings = settingsResponse.payload.settings;
+}
+
+async function boot(): Promise<void> {
+  let changedDuringBoot: GlossaSettings | undefined;
   const storageChanges = (globalThis as typeof globalThis & { chrome?: typeof chrome }).chrome?.storage?.onChanged;
   let reconcileSettingsChange: ((nextSettings: GlossaSettings) => Promise<void>) | undefined;
   const onStoredSettingsChanged: Parameters<typeof chrome.storage.onChanged.addListener>[0] = (changes, areaName) => {
@@ -76,12 +77,25 @@ async function boot(): Promise<void> {
       return;
     }
     const nextSettings = mergeStoredSettings(settingsChange.newValue);
-    if (!reconcileSettingsChange) return;
+    if (!reconcileSettingsChange) {
+      changedDuringBoot = nextSettings;
+      return;
+    }
     void reconcileSettingsChange(nextSettings).catch((error) => handleRuntimeError("settings.changed", error));
   };
-  if (storageChanges) {
-    storageChanges.addListener(onStoredSettingsChanged);
+  bootFailureCleanup = () => {
+    storageChanges?.removeListener(onStoredSettingsChanged);
+    translationControlOwner.close();
+  };
+  storageChanges?.addListener(onStoredSettingsChanged);
+  const initial = await readPageSettings();
+  const latest = changedDuringBoot ?? initial;
+  if (!latest) {
+    bootFailureCleanup();
+    bootFailureCleanup = undefined;
+    return;
   }
+  let settings: GlossaSettings = latest;
   let knownWords: Promise<Set<string>> | undefined;
   let learningWords: Promise<ReadonlyMap<string, number>> | undefined;
   const hiddenSentences = new Map<string, string>();
@@ -91,7 +105,10 @@ async function boot(): Promise<void> {
   }
   const viewport = typeof IntersectionObserver === "undefined" ? undefined
     : new ViewportText(document, () => scheduleScan("visibility"));
-  const overlay = createGlossOverlay(document, settings?.appearance, () => scheduleScan("card-created"));
+  const overlay = createGlossOverlay(document, settings.appearance, () => {
+    updateObservation();
+    scheduleScan("card-created");
+  });
   let scanVersion = 0;
   let scanTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
   let lastHref = location.href;
@@ -105,7 +122,7 @@ async function boot(): Promise<void> {
   let frameStateReceived = false;
   let frameVisible = isTopFrame || typeof IntersectionObserver === "undefined";
   let selectionController: ReturnType<typeof createSelectionController> | undefined;
-  let observer: MutationObserver | undefined;
+  let changes: PageChanges | undefined;
   let currentGlossSession: GlossSession | undefined;
   const glossSessions = new Set<GlossSession>();
   const pendingGenerationRefreshKeys = new Set<string>();
@@ -171,7 +188,7 @@ async function boot(): Promise<void> {
     for (const cleanup of lifecycleCleanups.splice(0).reverse()) {
       cleanup();
     }
-    observer = undefined;
+    changes = undefined;
     selectionController = undefined;
   };
 
@@ -213,6 +230,7 @@ async function boot(): Promise<void> {
       translationEnabled = manualActivation || autoTranslateEnabled;
       if (wasEnabled !== translationEnabled) publishFrameState();
     }
+    updateObservation();
     return true;
   };
 
@@ -256,6 +274,7 @@ async function boot(): Promise<void> {
     if (!translationEnabled || !frameVisible) {
       return;
     }
+    updateObservation();
     const version = ++scanVersion;
     const scanPageUrl = location.href;
     const scanSettings = settings;
@@ -655,6 +674,7 @@ async function boot(): Promise<void> {
     closeAllGlossSessions();
     overlay.clear({ preserveChoices: true });
     viewport?.reset();
+    updateObservation();
     trace({
       component: "content-script",
       operation: "content.translation.disable",
@@ -713,6 +733,7 @@ async function boot(): Promise<void> {
     }
     settings = nextSettings;
     autoTranslateEnabled = nextSettings.autoTranslateEnabled;
+    updateObservation();
     wordClickTimeout = cardOperationTimeoutMs(nextSettings);
     if (JSON.stringify(previousSettings.appearance) !== JSON.stringify(nextSettings.appearance)) {
       overlay.setAppearance(nextSettings.appearance);
@@ -725,6 +746,7 @@ async function boot(): Promise<void> {
     scanVersion += 1;
     closeAllGlossSessions();
     overlay.clear();
+    updateObservation();
     if (knownWordListChanged) knownWords = undefined;
     invalidateVocabulary();
     if (translationEnabled) {
@@ -771,15 +793,14 @@ async function boot(): Promise<void> {
   };
   translationControlOwner.bind(handleRuntimeControlMessage);
 
-  const watch: MutationObserverInit = {
-    childList: true, characterData: true, subtree: true,
-    attributeFilter: ["class", "style", "hidden", "open", "aria-hidden", "inert", "contenteditable", "translate", "role", "slot", "name"]
-  };
-  observer = new MutationObserver(mutations => {
+  changes = new PageChanges(document, mutations => {
     if (stopped) return;
     const routed = synchronizeRouteState();
     // Manual cards can own a live selection even on an untranslated page.
-    if (!translationEnabled && !overlay.hasWords) return;
+    if (!translationEnabled && !overlay.hasWords) {
+      updateObservation();
+      return;
+    }
     let changed = routed;
     let textChanged = false;
     let attributesChanged = false;
@@ -801,16 +822,10 @@ async function boot(): Promise<void> {
     if (attributesChanged) occurrencesFor(document).invalidate();
     overlay.pruneDisconnected();
     cardOperations.prune();
+    updateObservation();
     scheduleScan("mutation");
-  });
-  const onScroll = (): void => scheduleScan("scroll");
-  const scrollObservedShadowRoots = new WeakSet<ShadowRoot>();
-  const scrollRoots = new Set<WeakRef<ShadowRoot>>();
-  registerLifecycleCleanup(() => {
-    for (const ref of scrollRoots) ref.deref()?.removeEventListener("scroll", onScroll, true);
-    scrollRoots.clear();
-  });
-  addLifecycleEventListener(document, "scroll", onScroll, { passive: true, capture: true });
+  }, () => scheduleScan("scroll"));
+
   addLifecycleEventListener(window, "resize", () => {
     occurrencesFor(document).invalidate();
     scheduleScan("resize");
@@ -829,17 +844,18 @@ async function boot(): Promise<void> {
   addLifecycleEventListener(window, "popstate", onNavigation);
   const navigation = (window as Window & { navigation?: EventTarget }).navigation;
   if (navigation) addLifecycleEventListener(navigation, "currententrychange", onNavigation);
-  registerLifecycleCleanup(() => observer?.disconnect());
-  observer.observe(document.documentElement, watch);
+  registerLifecycleCleanup(() => changes?.setActive(false));
 
-  function observeShadowRoot(root: ShadowRoot): void {
-    if (stopped || scrollObservedShadowRoots.has(root)) return;
-    scrollObservedShadowRoots.add(root);
-    root.addEventListener("scroll", onScroll, { passive: true, capture: true });
-    scrollRoots.add(new WeakRef(root));
-    observer?.observe(root, watch);
-    occurrencesFor(document).observe(root);
+  function updateObservation(): void {
+    // On older engines, an automatic user who paused this route still
+    // needs a signal on pushState. Modern Chrome delivers currententrychange.
+    const routeFallback = !navigation && autoTranslateEnabled && isTopFrame;
+    changes?.setActive(!stopped && (routeFallback || (translationEnabled && frameVisible) || overlay.hasWords));
   }
+  function observeShadowRoot(root: ShadowRoot): void {
+    changes?.observeShadowRoot(root);
+  }
+  updateObservation();
 
   // Client rectangles inside a hidden or offscreen iframe still look visible
   // in its own coordinates. Intersect with the outer viewport before reading.
@@ -850,28 +866,35 @@ async function boot(): Promise<void> {
       const visible = entry.isIntersecting && entry.intersectionRect.width > 0 && entry.intersectionRect.height > 0;
       if (frameVisible === visible) return;
       frameVisible = visible;
-      if (visible) scheduleScan("frame-visible");
-      else scanVersion++;
+      if (!visible && !overlay.hasWords) viewport?.reset();
+      updateObservation();
+      if (!visible) scanVersion++;
+      else if (!frameStateReceived) void syncVisibleFrame();
+      else scheduleScan("frame-visible");
     });
     visibility.observe(document.documentElement);
     registerLifecycleCleanup(() => visibility.disconnect());
   }
 
   // @behavior glossa.extension_contracts.frame_state_sync.child_apply A child frame adopts frame zero's live state before its first viewport scan.
-  if (!isTopFrame) {
+  let syncingFrame = false;
+  async function syncVisibleFrame(): Promise<void> {
+    if (syncingFrame || frameStateReceived || stopped) return;
+    syncingFrame = true;
     try {
       const response = await runtimeMessage(createContentMessage("translation.state.sync", {}));
-      // A live update beats a snapshot requested before that update.
-      if (!frameStateReceived && response.type === "translation.state.response") {
-        translationEnabled = response.payload.enabled;
+      // A tab-wide command can arrive before the snapshot it supersedes.
+      if (!stopped && !frameStateReceived && response.type === "translation.state.response") {
+        frameStateReceived = true;
+        await setTranslationState(response.payload.enabled, "frame-sync");
       }
     } catch (error) {
       handleRuntimeError("translation.state.sync", error);
-    }
-    if (stopped) {
-      return;
+    } finally {
+      syncingFrame = false;
     }
   }
+  if (!isTopFrame && frameVisible) void syncVisibleFrame();
 
   addLifecycleEventListener(document, "keydown", onShortcutKeyDown, true);
 
@@ -879,9 +902,10 @@ async function boot(): Promise<void> {
     document,
     shortcutKey: settings?.shortcutKey ?? "Alt",
     onWordSelected(selection) {
+      changes?.setActive(true);
       const root = selection.renderToken.textNode.getRootNode();
       if (root instanceof ShadowRoot) observeShadowRoot(root);
-      return cardOperations.start(selection, location.href);
+      return cardOperations.start(selection, location.href).finally(updateObservation);
     },
     onSelectionModeChange(active) {
       overlay.setSelectionMode(active);
