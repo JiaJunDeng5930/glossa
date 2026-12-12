@@ -3,6 +3,8 @@ import { isReadableText } from "./readability";
 import { applyAppearance, createInlineWord, showInlineLabel, type InlineWord } from "./inlineWord";
 import { createInlineStyles } from "./inlineStyles";
 import { createDuplicateCardPrompt, duplicatePromptStyle } from "./duplicateCardPrompt";
+import { GlossNavigation } from "./glossNavigation";
+import { isUserInput } from "./userInput";
 import { openGloss, popoverStyle, type OpenGloss } from "./glossPopover";
 import { DEFAULT_SETTINGS, type AppearanceSettings, type GlossTokenPayload } from "../shared/types";
 import GLOSSA_THEME from "../shared/theme.json";
@@ -66,7 +68,8 @@ interface RenderedOccurrence extends InlineWord {
 export function createGlossOverlay(
   doc: Document,
   appearance: AppearanceSettings = DEFAULT_SETTINGS.appearance,
-  onNewLearningWord?: () => void
+  onNewLearningWord?: () => void,
+  onAddCard?: (token: ScannedToken) => void
 ): GlossOverlay {
   const registry = occurrencesFor(doc);
   const host = doc.createElement("div");
@@ -154,6 +157,7 @@ export function createGlossOverlay(
   const notices = createCardNotices(shadow);
   doc.documentElement.append(host);
   const rendered = new Map<string, RenderedOccurrence>();
+  const navigation = new GlossNavigation();
   // While annotations are off, keep just the reader's explicit choices.
   // An occurrence ID alone can survive a framework edit to the sentence.
   const pausedChoices = new Map<string, { context: string; definition: string }>();
@@ -203,19 +207,24 @@ export function createGlossOverlay(
   }
   function applyGlossExpansion(record: RenderedOccurrence, truncated: boolean): void {
     const { label, wrapper } = record;
-    if (truncated) {
-      wrapper.dataset.glossaExpandable = "true";
+    if (truncated) wrapper.dataset.glossaExpandable = "true";
+    else delete wrapper.dataset.glossaExpandable;
+    if (record.gloss.status === "ready" && (onAddCard || truncated)) {
+      const busy = record.feedback.status === "card-pending";
       label.setAttribute("role", "button");
-      label.tabIndex = 0;
-      label.setAttribute("aria-label", `${wrapper.title}；展开完整释义`);
+      label.setAttribute("aria-haspopup", "dialog");
+      label.setAttribute("aria-label", busy ? wrapper.title : `${wrapper.title}；展开释义`);
+      label.setAttribute("aria-description", "用左右方向键切换单词。");
       label.setAttribute("aria-expanded", String(expandedGloss?.record === record));
-    } else {
+      if (busy) label.setAttribute("aria-disabled", "true");
+      else label.removeAttribute("aria-disabled");
+      navigation.register(label);
+    } else if (label.hasAttribute("role")) {
       if (expandedGloss?.record === record) closeExpandedGloss();
-      delete wrapper.dataset.glossaExpandable;
-      label.removeAttribute("role");
-      label.removeAttribute("tabindex");
-      label.removeAttribute("aria-label");
-      label.removeAttribute("aria-expanded");
+      navigation.remove(label);
+      for (const name of ["role", "tabindex", "aria-label", "aria-description", "aria-disabled", "aria-expanded", "aria-haspopup"]) {
+        label.removeAttribute(name);
+      }
     }
   }
   const labelResizeObserver = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(entries => {
@@ -243,6 +252,9 @@ export function createGlossOverlay(
       display: record.gloss.display,
       definitions: record.gloss.definitions,
       chosenDefinition: record.chosenDefinition,
+      addCard: onAddCard && (() => {
+        if (rendered.get(record.token.id) === record && registry.valid(record.token)) onAddCard(record.token);
+      }),
       choose(definition) {
         if (rendered.get(record.token.id) !== record || !registry.valid(record.token)) return;
         // Keep the original ranking intact so the reader can undo the choice.
@@ -263,6 +275,7 @@ export function createGlossOverlay(
       if (record.wrapper.isConnected && registry.valid(record.token)) continue;
       if (expandedGloss?.record === record) closeExpandedGloss();
       pendingExpansionChecks.delete(record);
+      navigation.remove(record.label);
       labelResizeObserver?.unobserve(record.label);
       labelResizeObserver?.unobserve(record.wrapper);
       globalThis.clearTimeout(record.successTimer);
@@ -300,13 +313,17 @@ export function createGlossOverlay(
     if (!registry.wrap(token, { wrapper, surface })) return undefined;
     const record: RenderedOccurrence = { token, wrapper, surface, label, width, gloss: { status: "none" }, feedback: { status: "none" } };
     // The annotation is a separate activation target; source clicks retain the host link action.
+    label.addEventListener("focus", () => navigation.focus(label));
     label.addEventListener("click", event => {
-      if (label.getAttribute("role") !== "button") return;
+      if (!isUserInput(event) || label.getAttribute("role") !== "button") return;
       event.preventDefault(); event.stopPropagation(); toggleExpandedGloss(record);
     });
     label.addEventListener("keydown", event => {
-      if (label.getAttribute("role") !== "button" || (event.key !== "Enter" && event.key !== " ")) return;
-      event.preventDefault(); event.stopPropagation(); toggleExpandedGloss(record);
+      if (!isUserInput(event) || label.getAttribute("role") !== "button" || navigation.move(label, event)) return;
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) toggleExpandedGloss(record);
     });
     rendered.set(token.id, record);
     labelResizeObserver?.observe(label);
@@ -327,6 +344,7 @@ export function createGlossOverlay(
     }
     if (feedback.status === "none" && (gloss.status === "none" || gloss.status === "hidden")) {
       pendingExpansionChecks.delete(record);
+      navigation.remove(record.label);
       labelResizeObserver?.unobserve(record.label);
       labelResizeObserver?.unobserve(record.wrapper);
       registry.unwrap(record.token.id); rendered.delete(record.token.id); return { result: "hidden" };
@@ -458,6 +476,7 @@ export function createGlossOverlay(
         globalThis.clearTimeout(record.successTimer);
         registry.unwrap(id);
       }
+      navigation.clear();
       rendered.clear();
       restore?.();
     },

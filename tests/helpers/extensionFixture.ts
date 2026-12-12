@@ -137,6 +137,7 @@ export async function createExtensionHttpFixture(options: {
 }
 
 export async function launchExtensionFixture(options: {
+  hasTouch?: boolean;
   targetWord?: string;
   glossDisplay?: string;
   cardBack?: string;
@@ -148,6 +149,7 @@ export async function launchExtensionFixture(options: {
   try {
     context = await chromium.launchPersistentContext("", {
       channel: "chromium",
+      hasTouch: options.hasTouch ?? false,
       headless: true,
       args: [
         // Headless Chrome on macOS can wait on GPU initialization before exposing the first page.

@@ -78,7 +78,7 @@ const inlineCss = `
     cursor: pointer !important;
     pointer-events: auto !important;
   }
-  glossa-word [data-glossa-token-label][role="button"]::after {
+  glossa-word[data-glossa-expandable] [data-glossa-token-label][role="button"]::after {
     content: "" !important;
     position: absolute !important;
     right: 0 !important;

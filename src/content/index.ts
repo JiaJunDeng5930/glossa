@@ -10,7 +10,7 @@ import type { BackgroundResponseMessage, ContentToBackgroundMessage, ErrorPayloa
 import { userMessageForError } from "../shared/userMessages";
 import { createGlossOverlay } from "./overlay";
 import { glossRefreshKey, scanDocumentTextInChunks, toSerializableSentence, type ScanChunk, type ScannedToken } from "./scanner";
-import { createSelectionController } from "./selection";
+import { createSelectionController, selectionFromRenderedToken, type WordSelection } from "./selection";
 import { createTranslationShortcutHandler } from "./translationShortcut";
 import { sendRuntimeRequest } from "../shared/runtimeClient";
 import { isExcludedBranch } from "./readability";
@@ -126,6 +126,9 @@ async function boot(): Promise<void> {
   const overlay = createGlossOverlay(document, settings.appearance, () => {
     updateObservation();
     scheduleScan("card-created");
+  }, token => {
+    const selection = selectionFromRenderedToken(token);
+    if (selection) void submitCard(selection).catch(error => handleRuntimeError("word.clicked", error));
   });
   let scanVersion = 0;
   let scanTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
@@ -945,15 +948,17 @@ async function boot(): Promise<void> {
 
   addLifecycleEventListener(document, "keydown", onShortcutKeyDown, true);
 
+  function submitCard(selection: WordSelection): Promise<void> {
+    changes?.setActive(true);
+    const root = selection.renderToken.textNode.getRootNode();
+    if (root instanceof ShadowRoot) observeShadowRoot(root);
+    return cardOperations.start(selection, location.href).finally(updateObservation);
+  }
+
   selectionController = createSelectionController({
     document,
     shortcutKey: settings?.shortcutKey ?? "Alt",
-    onWordSelected(selection) {
-      changes?.setActive(true);
-      const root = selection.renderToken.textNode.getRootNode();
-      if (root instanceof ShadowRoot) observeShadowRoot(root);
-      return cardOperations.start(selection, location.href).finally(updateObservation);
-    },
+    onWordSelected: submitCard,
     onSelectionModeChange(active) {
       overlay.setSelectionMode(active);
     },

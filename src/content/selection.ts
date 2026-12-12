@@ -176,7 +176,7 @@ export function createSelectionController(options: SelectionControllerOptions): 
 }
 
 function isGlossControl(element: Element | null): boolean {
-  return Boolean(element?.closest("[data-glossa-duplicate-card-prompt], [data-glossa-token-label][role=button], #glossa-overlay"));
+  return Boolean(element?.closest("[data-glossa-duplicate-card-prompt], #glossa-overlay"));
 }
 
 function consumeEvent(event: Event): void {
@@ -232,7 +232,7 @@ function selectionFromClick(element: Element, event: MouseEvent): WordSelection 
   };
 }
 
-function selectionFromRenderedToken(previous: ScannedToken): WordSelection | undefined {
+export function selectionFromRenderedToken(previous: ScannedToken): WordSelection | undefined {
   const registry = occurrencesFor(previous.textNode.ownerDocument);
   const handles = registry.handlesFor(previous.id);
   const node = handles && Array.from(handles.surface.childNodes).find((child): child is Text => child instanceof Text);

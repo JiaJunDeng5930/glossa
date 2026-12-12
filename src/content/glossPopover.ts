@@ -1,3 +1,4 @@
+import { isUserInput } from "./userInput";
 import { isDarkSurface } from "./pageTheme";
 
 interface GlossDetails {
@@ -5,6 +6,7 @@ interface GlossDetails {
   display: string;
   definitions: string[] | undefined;
   chosenDefinition: string | undefined;
+  addCard: (() => void) | undefined;
   choose(definition: string | undefined): void;
 }
 
@@ -14,6 +16,8 @@ export interface OpenGloss {
 
 export const popoverStyle = `
   .definition {
+    display: flex;
+    flex-direction: column;
     --muted: #655f52;
     --active: #9a3a1c;
     --selected: #f9e5d9;
@@ -40,6 +44,8 @@ export const popoverStyle = `
     color-scheme: light;
   }
   .definition header {
+    order: -1;
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -48,7 +54,7 @@ export const popoverStyle = `
     padding-block-end: 9px;
     border-bottom: 1px solid #ded8ca;
   }
-  .definition strong { font: italic 600 23px/1.25 Georgia, serif; }
+  .definition strong { min-width: 0; max-height: 2.55em; overflow: auto; font: italic 600 23px/1.25 Georgia, serif; }
   .definition button {
     box-sizing: border-box;
     padding: 0;
@@ -59,7 +65,18 @@ export const popoverStyle = `
     border-radius: 4px;
     font: inherit;
   }
-  .definition header button {
+  .definition header button.add-card {
+    flex: none;
+    margin-inline-start: auto;
+    padding: 0 10px;
+    height: 32px;
+    background: var(--selected);
+    color: var(--active);
+    font: 600 13px/1 system-ui, sans-serif;
+    white-space: nowrap;
+  }
+  .definition header button.add-card:hover { box-shadow: inset 0 0 0 1px currentColor; }
+  .definition header button.close {
     display: grid;
     place-items: center;
     width: 32px;
@@ -83,11 +100,9 @@ export const popoverStyle = `
   .definition.dark header { border-color: #565246; }
   .definition button:hover { background: var(--hover); }
   .definition button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .definition.selectable {
-    display: flex;
-    flex-direction: column;
-    padding: 14px 16px 12px;
-  }
+  .definition > div { min-height: 0; overflow: auto; }
+  .definition > div:focus { outline: none; }
+  .definition.selectable { padding: 14px 16px 12px; }
   .definition.selectable header { margin-bottom: 0; }
   .definition.selectable p {
     display: block;
@@ -155,17 +170,19 @@ export const popoverStyle = `
   /* Short frames keep the action row fixed while the list scrolls. */
   .definition.compact {
     display: grid;
-    grid-template: 32px minmax(0, 1fr) / minmax(0, 1fr) auto auto;
+    grid-template: 32px minmax(0, 1fr) / minmax(0, 1fr) auto auto 32px;
     gap: 2px 8px;
     align-items: center;
     padding: 4px 12px;
   }
   .definition.compact header { display: contents; }
-  .definition.compact strong { font-size: 19px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .definition.compact header button { grid-area: 1 / 3; }
+  .definition.compact strong { grid-area: 1 / 1; font-size: 19px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .definition.compact header button.add-card { grid-area: 1 / 3; padding: 0 7px; }
+  .definition.compact header button.close { grid-area: 1 / 4; }
+  .definition.compact p:not(:has(button)) { display: none; }
   .definition.compact p { grid-area: 1 / 2; margin: 0; }
   .definition.compact p span { display: none; }
-  .definition.compact ol { grid-column: 1 / -1; align-self: stretch; min-height: 0; }
+  .definition.compact ol { grid-area: 2 / 1 / 3 / -1; align-self: stretch; min-height: 0; }
   .definition.compact li button { min-height: 36px; padding-block: 5px; }
 `;
 
@@ -187,12 +204,27 @@ export function openGloss(shadow: ShadowRoot, anchor: HTMLElement, details: Glos
   word.textContent = details.word;
   const closeButton = doc.createElement("button");
   closeButton.type = "button";
+  closeButton.className = "close";
   closeButton.textContent = "×";
   closeButton.setAttribute("aria-label", "关闭释义");
-  header.append(word, closeButton);
-  panel.append(header);
   const options = { signal: events.signal, capture: true };
-  let initialFocus = closeButton;
+  header.append(word);
+  const addCard = details.addCard;
+  if (addCard) {
+    const add = doc.createElement("button");
+    add.type = "button";
+    add.className = "add-card";
+    add.textContent = "加入 Anki";
+    add.addEventListener("click", event => {
+      if (!isUserInput(event)) return;
+      event.stopPropagation();
+      close();
+      addCard();
+    }, options);
+    header.append(add);
+  }
+  header.append(closeButton);
+  let initialFocus: HTMLElement;
   if (details.definitions?.length) {
     panel.classList.add("selectable");
     const tip = doc.createElement("p");
@@ -206,7 +238,7 @@ export function openGloss(shadow: ShadowRoot, anchor: HTMLElement, details: Glos
       const reset = doc.createElement("button");
       reset.type = "button";
       reset.textContent = "恢复自动";
-      reset.addEventListener("click", () => choose(undefined), options);
+      reset.addEventListener("click", event => { if (isUserInput(event)) choose(undefined); }, options);
       tip.append(reset);
     }
 
@@ -218,7 +250,7 @@ export function openGloss(shadow: ShadowRoot, anchor: HTMLElement, details: Glos
       button.textContent = definition;
       button.setAttribute("aria-label", definition);
       button.setAttribute("aria-pressed", String(definition === details.chosenDefinition));
-      button.addEventListener("click", () => choose(definition), options);
+      button.addEventListener("click", event => { if (isUserInput(event)) choose(definition); }, options);
       item.append(button);
       list.append(item);
       return button;
@@ -233,6 +265,7 @@ export function openGloss(shadow: ShadowRoot, anchor: HTMLElement, details: Glos
     resize.observe(list);
     events.signal.addEventListener("abort", () => resize.disconnect());
     initialFocus = buttons.find(button => button.getAttribute("aria-pressed") === "true") ?? buttons[0]!;
+    for (const button of buttons) button.tabIndex = button === initialFocus ? 0 : -1;
     list.addEventListener("keydown", event => {
       const index = buttons.indexOf(event.target as HTMLButtonElement);
       if (index < 0) return;
@@ -243,13 +276,20 @@ export function openGloss(shadow: ShadowRoot, anchor: HTMLElement, details: Glos
       if (next === undefined) return;
       event.preventDefault();
       event.stopPropagation();
+      buttons[index]!.tabIndex = -1;
+      buttons[next]!.tabIndex = 0;
       buttons[next]!.focus();
     }, options);
   } else {
     const content = doc.createElement("div");
     content.textContent = details.display;
+    content.tabIndex = -1;
     panel.append(content);
+    initialFocus = content;
   }
+  // Focus starts on the meaning. Tab proceeds to Add, then Close, without
+  // traversing the rest of the senses or trapping focus in the dialog.
+  panel.append(header);
   shadow.append(panel);
   anchor.setAttribute("aria-expanded", "true");
 
@@ -322,6 +362,9 @@ export function openGloss(shadow: ShadowRoot, anchor: HTMLElement, details: Glos
     if (frame === undefined) frame = view.requestAnimationFrame(position);
   }
 
+  panel.addEventListener("keydown", event => {
+    if (event.key === "Enter" && event.repeat) event.preventDefault();
+  }, options);
   closeButton.addEventListener("click", close, options);
   doc.addEventListener("keydown", event => {
     if (event.key !== "Escape") return;
@@ -329,10 +372,12 @@ export function openGloss(shadow: ShadowRoot, anchor: HTMLElement, details: Glos
     event.stopPropagation();
     close();
   }, options);
-  doc.addEventListener("pointerdown", event => {
+  function dismissOutside(event: Event): void {
     const targets = event.composedPath();
     if (!targets.includes(panel) && !targets.includes(anchor)) close();
-  }, options);
+  }
+  doc.addEventListener("pointerdown", dismissOutside, options);
+  doc.addEventListener("focusin", dismissOutside, options);
   doc.addEventListener("scroll", reposition, { ...options, passive: true });
   for (let root = anchor.getRootNode(); root instanceof ShadowRoot; root = root.host.getRootNode()) {
     root.addEventListener("scroll", reposition, { ...options, passive: true });
@@ -342,6 +387,6 @@ export function openGloss(shadow: ShadowRoot, anchor: HTMLElement, details: Glos
   view.visualViewport?.addEventListener("scroll", reposition, options);
   position();
   initialFocus.focus({ preventScroll: true });
-  if (initialFocus !== closeButton) initialFocus.scrollIntoView({ block: "nearest" });
+  if (details.definitions?.length) initialFocus.scrollIntoView({ block: "nearest" });
   return { close };
 }
