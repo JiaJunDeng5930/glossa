@@ -80,7 +80,32 @@ async function generateAssets() {
   await checkEcdictAssets();
 }
 
-export async function checkEcdictAssets() {
+/**
+ * Keep the checked-in dictionary reproducible by initial, but give the
+ * extension smaller sorted ranges. Each key is an inclusive lower bound.
+ */
+export async function packEcdictAssets() {
+  const files = new Map();
+  const partitions = {};
+  const source = await checkEcdictAssets((initial, content) => {
+    const words = Object.keys(content).sort();
+    const size = 768;
+    for (let start = 0; start < words.length; start += size) {
+      const keys = words.slice(start, start + size);
+      const lower = start === 0 ? initial : keys[0];
+      const file = `p${files.size}.json.gz`;
+      const data = Object.fromEntries(keys.map(word => [word, content[word]]));
+      const bytes = gzipSync(JSON.stringify(data), { level: 6 });
+      files.set(file, bytes);
+      partitions[lower] = { file, entries: keys.length, bytes: bytes.length, sha256: sha256(bytes) };
+    }
+  });
+  const manifest = { ...source, format: 2, partitions };
+  files.set("manifest.json", JSON.stringify(manifest));
+  return { source, partitions, files };
+}
+
+export async function checkEcdictAssets(partitionReady) {
   const manifest = JSON.parse(await readFile(resolve(assetRoot, "manifest.json"), "utf8"));
   if (manifest.id !== "ecdict" || manifest.version !== dictionaryVersion || manifest.format !== 1 || manifest.source.sha256 !== sourceSha256) throw new Error("ECDICT manifest identity or source mismatch.");
   assertHash(await readFile(resolve(assetRoot, "LICENSE")), licenseSha256, "ECDICT license");
@@ -102,11 +127,13 @@ export async function checkEcdictAssets() {
       words.add(word);
       entry[1].forEach((base) => baseWords.add(base));
     }
+    partitionReady?.(initial, content);
   }
   if (Object.keys(manifest.partitions).length !== 26 || words.size !== manifest.coverage.entries) throw new Error("ECDICT coverage mismatch.");
   for (const word of baseWords) if (!words.has(word)) throw new Error(`Unresolved ECDICT base: ${word}`);
   for (const file of await readdir(assetRoot)) if (!expectedFiles.has(file)) throw new Error(`Unclassified ECDICT asset: ${file}`);
   console.log(`ECDICT verified: ${words.size} entries, 26 partitions, ${(bytes / 1024 / 1024).toFixed(2)} MiB compressed.`);
+  return manifest;
 }
 
 async function readInput(flag, file) {

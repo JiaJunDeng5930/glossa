@@ -3,7 +3,7 @@ import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs
 import { dirname, normalize, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
-import { checkEcdictAssets } from "./ecdict.mjs";
+import { packEcdictAssets } from "./ecdict.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = resolve(root, "dist");
@@ -24,12 +24,11 @@ const staticPages = [
   ["src/popup/popup.html", "popup/popup.html", "popup.js"]
 ];
 
-const dictionaryManifest = JSON.parse(await readFile(resolve(root, "assets/dictionaries/ecdict/manifest.json"), "utf8"));
-const dictionaryAssetPaths = ["manifest.json", dictionaryManifest.license.file, ...Object.values(dictionaryManifest.partitions).map((partition) => partition.file)]
-  .map((file) => `dictionaries/ecdict/${file}`);
-
+const dictionary = await packEcdictAssets();
+const dictionaryRoot = "dictionaries/ecdict/";
+const sourceParts = Object.values(dictionary.source.partitions).map(part => dictionaryRoot + part.file);
 const publishedAssetPaths = [
-  ...dictionaryAssetPaths,
+  dictionaryRoot + dictionary.source.license.file,
   "icon-16.png",
   "icon-32.png",
   "icon-48.png",
@@ -50,7 +49,6 @@ const publishedAssetPaths = [
 
 const expectedEntryOutputs = Object.keys(entryPoints).flatMap((name) => [`${name}.js`, `${name}.js.map`]);
 
-await checkEcdictAssets();
 await rm(dist, { recursive: true, force: true });
 
 const context = await esbuild.context({
@@ -59,6 +57,23 @@ const context = await esbuild.context({
   format: "esm",
   target: "chrome120",
   sourcemap: true,
+  minify: !watch,
+  plugins: [{
+    name: "packaged-dictionary",
+    setup(build) {
+      // Named JSON imports let esbuild omit the range table everywhere
+      // except the worker. The full provenance and hashes ship with the data.
+      build.onLoad({ filter: /[/\\]dictionaryCatalog\.ts$/ }, () => ({
+        loader: "json",
+        contents: JSON.stringify({
+          id: dictionary.source.id,
+          version: dictionary.source.version,
+          partitions: Object.fromEntries(Object.entries(dictionary.partitions)
+            .map(([lower, { file, entries }]) => [lower, { file, entries }]))
+        })
+      }));
+    }
+  }],
   outdir: dist,
   logLevel: "info"
 });
@@ -124,7 +139,7 @@ async function writeManifest() {
 async function copyPublishedAssets() {
   const sourceRoot = resolve(root, "assets");
   const actualAssetPaths = await collectRelativeFiles(sourceRoot);
-  const expected = new Set(publishedAssetPaths);
+  const expected = new Set([...publishedAssetPaths, dictionaryRoot + "manifest.json", ...sourceParts]);
   const unexpected = actualAssetPaths.filter((path) => !expected.has(path));
   if (unexpected.length > 0) {
     throw new Error(`Unclassified assets would be omitted from the extension: ${unexpected.join(", ")}`);
@@ -134,6 +149,9 @@ async function copyPublishedAssets() {
     const target = resolve(dist, "assets", assetPath);
     await mkdir(dirname(target), { recursive: true });
     await copyFile(resolve(sourceRoot, assetPath), target);
+  }
+  for (const [file, data] of dictionary.files) {
+    await writeFile(resolve(dist, "assets", dictionaryRoot, file), data);
   }
 }
 
@@ -155,6 +173,9 @@ async function validateBuildArtifacts() {
     await assertFile(resolve(dist, "assets", assetPath), `asset ${assetPath}`);
   }
 
+  for (const file of dictionary.files.keys()) {
+    await assertFile(resolve(dist, "assets", dictionaryRoot, file), file);
+  }
   const manifestPaths = collectManifestPaths(manifest);
   for (const manifestPath of manifestPaths.files) {
     await assertFile(resolveManifestPath(manifestPath), `manifest reference ${manifestPath}`);
