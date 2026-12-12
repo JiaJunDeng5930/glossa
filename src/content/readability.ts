@@ -1,19 +1,68 @@
-import { occurrencesFor } from './occurrence';
+import { occurrencesFor } from "./occurrence";
+
 export type ReadingPolicy = "automatic" | "selection";
-export const WORD_PATTERN = /[A-Za-z]+(?:['-][A-Za-z]+)*/g;
-const EXCLUDED = "script,style,noscript,template,svg,canvas,math,textarea,input,select,option,pre,code,kbd,samp,var,[contenteditable='true'],[contenteditable=''],[hidden],[aria-hidden='true'],[translate='no'],.notranslate,.imt-notranslate,[data-glossa-owned='1'],[data-glossa-label],#glossa-overlay";
+// A typographic apostrophe belongs to the word. Never pick a partial identifier or an accent-stripped fragment.
+export const WORD_PATTERN = /(?<![\p{Script=Latin}\p{M}\d_])[A-Za-z]+(?:['’-][A-Za-z]+)*(?![\p{Script=Latin}\p{M}\d_])/gu;
+
+const NEVER_READ = "script,style,noscript,template,svg,canvas,math,textarea,input,select,option,pre,code,kbd,samp,var,rt,rp,[data-glossa-owned='1'],[data-glossa-label],#glossa-overlay";
+const EXCLUDED = "details:not([open]),.sr-only,.visually-hidden,[contenteditable]:not([contenteditable='false' i]),[hidden],[inert],[aria-hidden='true' i],[translate='no' i],.notranslate,.imt-notranslate,[role='textbox'],[role='searchbox'],[role='combobox'],.monaco-editor,.cm-editor,.CodeMirror,.ace_editor,.textLayer";
+const CHROME = "button,nav,summary,[role='navigation'],[role='toolbar'],[role='button'],[role='menu'],[role='menubar'],[role='tablist'],[role='switch'],[role='slider'],[role='listbox'],[role='tree'],[role='checkbox'],[role='radio']";
+const INPUT = "input,textarea,select,[contenteditable]:not([contenteditable='false' i]),[role='textbox'],[role='searchbox'],[role='combobox']";
+
+export function isPermanentExclusion(element: Element): boolean {
+  return element.matches(NEVER_READ);
+}
+
+export function isExcludedBranch(node: Node): boolean {
+  const element = node instanceof Element ? node : node.parentElement;
+  return Boolean(element?.closest("script,style,textarea,pre,code,svg,canvas,[inert],[aria-hidden='true' i],[hidden],[contenteditable]:not([contenteditable='false' i])"));
+}
+
 export function isReadableElement(element: Element, includeSource = false, policy: ReadingPolicy = "automatic"): boolean {
   if (includeSource && occurrencesFor(element.ownerDocument).sourceScaffold(element)) return true;
-  if (element.matches(EXCLUDED) || (element.tagName === "BUTTON" && policy === "automatic")) return false;
+  if (isPermanentExclusion(element) || element.matches(EXCLUDED) || (policy === "automatic" && element.matches(CHROME))) return false;
   const style = element.ownerDocument.defaultView?.getComputedStyle(element);
-  return !style || (style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0' && style.contentVisibility !== 'hidden');
+  return !style || (style.display !== "none" && style.visibility !== "hidden" && style.visibility !== "collapse"
+    && style.opacity !== "0" && style.contentVisibility !== "hidden"
+    && style.clipPath !== "inset(50%)" && style.clip !== "rect(0px, 0px, 0px, 0px)");
 }
-export function isReadableText(node: Text): boolean {
-  let element: Element | null = node.parentElement;
-  while (element) {
-    if (!isReadableElement(element, true, "selection")) return false;
-    element = element.parentElement ?? (element.getRootNode() instanceof ShadowRoot ? (element.getRootNode() as ShadowRoot).host : null);
+
+/** Clipping and editing boundaries also apply across slots and open shadow hosts. */
+export function composedParent(node: Node): Element | null {
+  if (node instanceof Element || node instanceof Text) {
+    if (node.assignedSlot) return node.assignedSlot;
   }
-  return true;
+  return node.parentElement ?? (node.parentNode instanceof ShadowRoot ? node.parentNode.host : null);
 }
-export async function yieldToPage(): Promise<void> { await new Promise<void>((resolve) => setTimeout(resolve, 0)); }
+
+export function isReadableText(node: Text, policy: ReadingPolicy = "selection", cache?: WeakMap<Element, boolean>): boolean {
+  if (!node.isConnected || node.ownerDocument.designMode === "on") return false;
+  const ancestors: Element[] = [];
+  let readable = true;
+  for (let element = composedParent(node); element; element = composedParent(element)) {
+    const cached = cache?.get(element);
+    if (cached !== undefined) { readable = cached; break; }
+    ancestors.push(element);
+    if (!isReadableElement(element, true, policy)) { readable = false; break; }
+  }
+  if (cache) for (const element of ancestors) cache.set(element, readable);
+  return readable;
+}
+
+export function isEditing(event: Event): boolean {
+  return event.composedPath().some(node => node instanceof Element && node.matches(INPUT))
+    || (event.target instanceof Node && event.target.ownerDocument?.designMode === "on");
+}
+
+/** Keep offsets stable for the original Range even when the sentence contains contact details. */
+export function maskAddresses(text: string): string {
+  if (!/@|https?:\/\/|www\./i.test(text)) return text;
+  return text.replace(/(?:\b(?:https?:\/\/|www\.)[^\s<>]+|[\w.+-]{1,64}@[\w.-]+\.[a-z]{2,})/gi,
+    value => "·".repeat(value.length));
+}
+
+export async function yieldToPage(): Promise<void> {
+  // Let the page's own timers, event handlers and pending port messages run
+  // between slices, including while there are no candidates to send.
+  await new Promise<void>(resolve => setTimeout(resolve, 0));
+}

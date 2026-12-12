@@ -1,6 +1,6 @@
 import type { ScannedToken } from './scanner';
 import { createSentenceContextResolver } from './context';
-import type { ReadingPolicy } from './readability';
+import { isReadableText, type ReadingPolicy } from './readability';
 
 interface Segment { node: Text; start: number; end: number }
 interface Source { segments: Segment[]; occurrences: Map<string, string> }
@@ -41,7 +41,11 @@ export class OccurrenceRegistry {
     try { return operation(); }
     finally {
       const records = this.mutationObserver.takeRecords();
-      this.expectedMutations.push(...records);
+      if (records.length) {
+        this.expectedMutations.push(...records);
+        // A disabled page or a disconnected shadow observer may never consume these records.
+        queueMicrotask(() => { this.expectedMutations.length = 0; });
+      }
       // Context text is unchanged by our wrappers, but their Text handles have changed.
       if (records.length) this.contextResolvers.clear();
     }
@@ -88,7 +92,9 @@ export class OccurrenceRegistry {
     source.occurrences = relocated;
   }
   private invalidateContexts(records: MutationRecord[]): void {
-    if (!records.length) return;
+    if (records.length) this.invalidate();
+  }
+  invalidate(): void {
     this.sourceRevision++;
     this.contextResolvers.clear();
   }
@@ -108,7 +114,6 @@ export class OccurrenceRegistry {
       const current = this.sourcePosition(slice);
       token.sourceFingerprint = fingerprint(current.text, current.start, current.end);
     }
-    this.tokens.set(token.id, token);
     this.verifiedRevisions.set(token, this.sourceRevision);
     return Object.freeze(token);
   }
@@ -128,7 +133,7 @@ export class OccurrenceRegistry {
     const handles = this.handles.get(id);
     return handles?.wrapper.contains(handles.surface) ? handles.surface.textContent ?? '' : undefined;
   }
-  locate(token: ScannedToken): { node: Text; start: number; end: number } | undefined {
+  locate(token: Pick<ScannedToken, "textNode" | "nodeStartOffset" | "nodeEndOffset" | "surface">): { node: Text; start: number; end: number } | undefined {
     const slice = this.slice(token.textNode, token.nodeStartOffset, token.nodeEndOffset);
     const segment = slice.source.segments.find((part) => part.node.isConnected && part.start <= slice.start && part.end >= slice.end);
     if (!segment) return undefined;
@@ -148,6 +153,7 @@ export class OccurrenceRegistry {
     if (fingerprint(current.text, current.start, current.end) !== token.sourceFingerprint) return false;
     if (this.verifiedRevisions.get(token) !== this.sourceRevision) {
       const policy = token.readingPolicy ?? "automatic";
+      if (!isReadableText(location.node, policy)) return false;
       let resolve = this.contextResolvers.get(policy);
       if (!resolve) { resolve = createSentenceContextResolver(policy); this.contextResolvers.set(policy, resolve); }
       const context = resolve(location.node, location.start, location.end);
@@ -177,16 +183,23 @@ export class OccurrenceRegistry {
     const before = this.doc.createTextNode(node.data.slice(0, start));
     const surface = this.doc.createTextNode(node.data.slice(start, end));
     const after = this.doc.createTextNode(node.data.slice(end));
-    const next: Segment[] = [
-      { node: before, start: old.start, end: old.start + start },
-      { node: surface, start: old.start + start, end: old.start + end },
-      { node: after, start: old.start + end, end: old.end }
-    ];
+    const next: Segment[] = [];
+    if (before.length) next.push({ node: before, start: old.start, end: old.start + start });
+    next.push({ node: surface, start: old.start + start, end: old.start + end });
+    if (after.length) next.push({ node: after, start: old.start + end, end: old.end });
     for (const part of next) this.slices.set(part.node, { source: slice.source, start: part.start, end: part.end });
     slice.source.segments.splice(slice.source.segments.indexOf(old), 1, ...next);
+    this.tokens.set(token.id, token);
     this.handles.set(token.id, handles);
     this.wrappers.set(handles.wrapper, token.id);
-    this.mutate(() => { handles.surface.append(surface); const fragment = this.doc.createDocumentFragment(); fragment.append(before, handles.wrapper, after); parent.replaceChild(fragment, node); });
+    this.mutate(() => {
+      handles.surface.append(surface);
+      const fragment = this.doc.createDocumentFragment();
+      if (before.length) fragment.append(before);
+      fragment.append(handles.wrapper);
+      if (after.length) fragment.append(after);
+      parent.replaceChild(fragment, node);
+    });
     return true;
   }
   unwrap(id: string): void {
@@ -201,6 +214,7 @@ export class OccurrenceRegistry {
       }
     });
     this.handles.delete(id);
+    this.tokens.delete(id);
     this.wrappers.delete(handles.wrapper);
   }
 }

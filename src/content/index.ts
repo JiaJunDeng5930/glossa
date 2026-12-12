@@ -13,6 +13,9 @@ import { glossRefreshKey, scanDocumentTextInChunks, toSerializableSentence, type
 import { createSelectionController } from "./selection";
 import { createTranslationShortcutHandler } from "./translationShortcut";
 import { sendRuntimeRequest } from "../shared/runtimeClient";
+import { isExcludedBranch } from "./readability";
+import { ViewportText } from "./viewport";
+import { occurrencesFor } from "./occurrence";
 import { createCardOperations } from "./cardOperations";
 
 const SCAN_CHUNK_MAX_TOKENS = 64;
@@ -67,7 +70,6 @@ async function boot(): Promise<void> {
   }
   let settings = settingsResponse.payload.settings;
   const storageChanges = (globalThis as typeof globalThis & { chrome?: typeof chrome }).chrome?.storage?.onChanged;
-  let queuedSettingsChange: GlossaSettings | undefined;
   let reconcileSettingsChange: ((nextSettings: GlossaSettings) => Promise<void>) | undefined;
   const onStoredSettingsChanged: Parameters<typeof chrome.storage.onChanged.addListener>[0] = (changes, areaName) => {
     const settingsChange = changes.settings;
@@ -75,18 +77,15 @@ async function boot(): Promise<void> {
       return;
     }
     const nextSettings = mergeStoredSettings(settingsChange.newValue);
-    if (!reconcileSettingsChange) {
-      queuedSettingsChange = nextSettings;
-      return;
-    }
+    if (!reconcileSettingsChange) return;
     void reconcileSettingsChange(nextSettings).catch((error) => handleRuntimeError("settings.changed", error));
   };
   if (storageChanges) {
-    // Register before the first word-list load so settings writes during content startup are queued.
     storageChanges.addListener(onStoredSettingsChanged);
   }
-  let knownWords = await loadKnownWords(settings.knownWordList);
-  let knownWordsLoadRevision = 0;
+  let knownWords: Promise<Set<string>> | undefined;
+  const viewport = typeof IntersectionObserver === "undefined" ? undefined
+    : new ViewportText(document, () => scheduleScan("visibility"));
   const overlay = createGlossOverlay(document, settings?.appearance);
   let scanVersion = 0;
   let scanTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
@@ -96,7 +95,6 @@ async function boot(): Promise<void> {
   let autoTranslateEnabled = settings?.autoTranslateEnabled ?? false;
   let wordClickTimeout = cardOperationTimeoutMs(settings);
   let translationEnabled = autoTranslateEnabled;
-  let bootSettingsOpen = true;
   let selectionController: ReturnType<typeof createSelectionController> | undefined;
   let observer: MutationObserver | undefined;
   let currentGlossSession: GlossSession | undefined;
@@ -125,6 +123,7 @@ async function boot(): Promise<void> {
     runLifecycleCleanups();
     overlay.setSelectionMode(false);
     overlay.clear();
+    viewport?.reset();
     trace({
       component: "content-script",
       operation: "content.stop",
@@ -183,6 +182,7 @@ async function boot(): Promise<void> {
     closeAllGlossSessions();
     cardOperations.cancelAll();
     overlay.clear();
+    viewport?.reset();
     pendingGenerationRefreshKeys.clear();
     // Manual activation belongs to one route; navigation restores the configured automatic default.
     translationEnabled = manualActivation || autoTranslateEnabled;
@@ -200,7 +200,8 @@ async function boot(): Promise<void> {
     const version = ++scanVersion;
     const scanPageUrl = location.href;
     const scanSettings = settings;
-    const scanKnownWords = knownWords;
+    const scanKnownWords = await (knownWords ??= loadKnownWords(scanSettings.knownWordList));
+    if (stopped || !translationEnabled || version !== scanVersion) return;
     const scanConfigHash = glossScanConfigHash(scanSettings);
     const tokenMap = new Map<string, ScannedToken>();
     let session: GlossSession | undefined;
@@ -208,8 +209,8 @@ async function boot(): Promise<void> {
     let tokens = 0;
     const startedAt = nowMs();
 
-    overlay.pruneDisconnected();
     const stats = await scanDocumentTextInChunks(document, scanKnownWords, {
+          viewport,
           scanVersion: version,
           requireRenderableRange: true,
           requireViewportRange: true,
@@ -545,7 +546,7 @@ async function boot(): Promise<void> {
     session.pendingChunkAcks.clear();
   }
 
-  const scheduleScan = (reason: string) => {
+  function scheduleScan(reason: string): void {
     if (stopped) {
       return;
     }
@@ -553,21 +554,20 @@ async function boot(): Promise<void> {
     if (!translationEnabled) {
       return;
     }
-    if (scanTimer) {
-      globalThis.clearTimeout(scanTimer);
-    }
+    // Coalesce a burst without postponing delivery forever on a live feed.
+    if (scanTimer !== undefined) return;
     scanTimer = globalThis.setTimeout(() => {
       scanTimer = undefined;
       void scanAndRender(reason).catch((error) => handleRuntimeError("content.scan", error));
-    }, 150);
-  };
+    }, 48);
+  }
 
   const enableTranslation = async (reason: string): Promise<void> => {
     if (stopped) {
       return;
     }
     translationEnabled = true;
-    await scanAndRender(reason, { manualActivation: true });
+    void scanAndRender(reason, { manualActivation: true }).catch(error => handleRuntimeError("content.scan", error));
   };
 
   const disableTranslation = (reason: string): void => {
@@ -583,6 +583,7 @@ async function boot(): Promise<void> {
     scanVersion += 1;
     closeAllGlossSessions();
     overlay.clear();
+    viewport?.reset();
     trace({
       component: "content-script",
       operation: "content.translation.disable",
@@ -629,12 +630,11 @@ async function boot(): Promise<void> {
     }
     settings = nextSettings;
     autoTranslateEnabled = nextSettings.autoTranslateEnabled;
-    if (bootSettingsOpen) {
-      translationEnabled = autoTranslateEnabled;
-    }
     wordClickTimeout = cardOperationTimeoutMs(nextSettings);
-    overlay.setAppearance(nextSettings.appearance);
-    selectionController?.setShortcut(nextSettings.shortcutKey);
+    if (JSON.stringify(previousSettings.appearance) !== JSON.stringify(nextSettings.appearance)) {
+      overlay.setAppearance(nextSettings.appearance);
+    }
+    if (previousSettings.shortcutKey !== nextSettings.shortcutKey) selectionController?.setShortcut(nextSettings.shortcutKey);
     // The automatic setting becomes the next route default while the user's current-route choice stays stable.
     if (!knownWordListChanged && !generationSettingsChanged) {
       return;
@@ -642,29 +642,12 @@ async function boot(): Promise<void> {
     scanVersion += 1;
     closeAllGlossSessions();
     overlay.clear();
-    if (knownWordListChanged) {
-      const requestedList = nextSettings.knownWordList;
-      const loadRevision = ++knownWordsLoadRevision;
-      const loadedWords = await loadKnownWords(requestedList);
-      if (stopped || loadRevision !== knownWordsLoadRevision || settings.knownWordList !== requestedList) {
-        return;
-      }
-      knownWords = loadedWords;
-    }
-    if (stopped) {
-      return;
-    }
+    if (knownWordListChanged) knownWords = undefined;
     if (translationEnabled) {
       const reason = knownWordListChanged ? "settings-known-word-list" : "settings-gloss-generation";
       await scanAndRender(reason);
     }
   };
-  if (queuedSettingsChange) {
-    const latestSettings = queuedSettingsChange;
-    queuedSettingsChange = undefined;
-    await reconcileSettingsChange(latestSettings);
-  }
-  bootSettingsOpen = false;
   const handleRuntimeControlMessage: TranslationControlHandler = (message: unknown, _sender, sendResponse) => {
     if (isTranslationStateMessage(message)) {
       const routeChanged = synchronizeRouteState();
@@ -697,29 +680,61 @@ async function boot(): Promise<void> {
   };
   translationControlOwner.bind(handleRuntimeControlMessage);
 
-  observer = new MutationObserver((mutations) => {
-    if (stopped) {
-      return;
+  const watch: MutationObserverInit = {
+    childList: true, characterData: true, subtree: true,
+    attributeFilter: ["class", "style", "hidden", "open", "aria-hidden", "inert", "contenteditable", "translate", "role"]
+  };
+  observer = new MutationObserver(mutations => {
+    if (stopped) return;
+    const routed = synchronizeRouteState();
+    if (!translationEnabled) return;
+    let changed = routed;
+    let textChanged = false;
+    let attributesChanged = false;
+    for (const mutation of mutations) {
+      if (overlay.ownsMutation(mutation) || isTransientUiMutation(mutation)) continue;
+      if (mutation.type === "attributes") {
+        if (mutation.target instanceof Element && mutation.target.hasAttribute("data-glossa-owned")) continue;
+        attributesChanged = true;
+      } else {
+        if (isExcludedBranch(mutation.target)) continue;
+        textChanged = true;
+      }
+      viewport?.changed(mutation);
+      changed = true;
     }
-    if (mutations.map((mutation) => overlay.ownsMutation(mutation) || isTransientUiMutation(mutation)).every(Boolean)) {
-      return;
-    }
-    scanVersion += 1;
+    if (!changed) return;
+    if (textChanged) scanVersion++;
+    if (attributesChanged) occurrencesFor(document).invalidate();
     overlay.pruneDisconnected();
     scheduleScan("mutation");
   });
   const onScroll = (): void => scheduleScan("scroll");
   const scrollObservedShadowRoots = new WeakSet<ShadowRoot>();
+  const scrollRoots = new Set<WeakRef<ShadowRoot>>();
+  registerLifecycleCleanup(() => {
+    for (const ref of scrollRoots) ref.deref()?.removeEventListener("scroll", onScroll, true);
+    scrollRoots.clear();
+  });
   addLifecycleEventListener(document, "scroll", onScroll, { passive: true, capture: true });
-  addLifecycleEventListener(window, "scroll", onScroll, { passive: true });
+  addLifecycleEventListener(window, "resize", () => scheduleScan("resize"), { passive: true });
+  addLifecycleEventListener(window, "pageshow", event => {
+    if ((event as PageTransitionEvent).persisted) scheduleScan("restore");
+  });
+  const onNavigation = () => { if (synchronizeRouteState()) scheduleScan("navigation"); };
+  addLifecycleEventListener(window, "popstate", onNavigation);
+  const navigation = (window as Window & { navigation?: EventTarget }).navigation;
+  if (navigation) addLifecycleEventListener(navigation, "currententrychange", onNavigation);
   registerLifecycleCleanup(() => observer?.disconnect());
-  observer.observe(document.body, { childList: true, characterData: true, subtree: true });
+  observer.observe(document.documentElement, watch);
 
   function observeShadowRoot(root: ShadowRoot): void {
     if (stopped || scrollObservedShadowRoots.has(root)) return;
     scrollObservedShadowRoots.add(root);
-    addLifecycleEventListener(root, "scroll", onScroll, { passive: true, capture: true });
-    observer?.observe(root, { childList: true, characterData: true, subtree: true });
+    root.addEventListener("scroll", onScroll, { passive: true, capture: true });
+    scrollRoots.add(new WeakRef(root));
+    observer?.observe(root, watch);
+    occurrencesFor(document).observe(root);
   }
 
   // @behavior glossa.extension_contracts.frame_state_sync.child_apply A child frame adopts frame zero's live state before its first viewport scan.
@@ -739,13 +754,6 @@ async function boot(): Promise<void> {
 
   addLifecycleEventListener(document, "keydown", onShortcutKeyDown, true);
 
-  if (translationEnabled) {
-    await scanAndRender("boot");
-  }
-  if (stopped) {
-    return;
-  }
-
   selectionController = createSelectionController({
     document,
     shortcutKey: settings?.shortcutKey ?? "Alt",
@@ -762,6 +770,7 @@ async function boot(): Promise<void> {
   registerLifecycleCleanup(() => selectionController?.detach());
 
   bootFailureCleanup = undefined;
+  if (translationEnabled) void scanAndRender("boot").catch(error => handleRuntimeError("content.scan", error));
 
   function updatePendingTokenState(session: GlossSession, outcome: GlossTokenPayload, render: { result: string }): void {
     if (outcome.status === "pending" && render.result !== "skipped") {
