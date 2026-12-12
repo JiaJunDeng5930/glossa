@@ -2843,9 +2843,10 @@ for (const viewportWidth of [1440, 390, 320]) {
     // The same definition may fit one font and wrap another. Only clipped
     // labels have a disclosure in this fixture, which has no alternate senses.
     await expect.poll(() => page.locator('[data-glossa-token-label]').evaluateAll(labels =>
-      labels.filter(label => (label.scrollWidth > label.clientWidth) !== (label.getAttribute('role') === 'button')).length
+      labels.filter(label => (label.scrollWidth > label.clientWidth) !== !!label.closest('[data-glossa-expandable]')).length
     )).toBe(0);
-    await expect(page.locator('[data-glossa-surface=Obscure] [data-glossa-token-label]')).not.toHaveAttribute('tabindex');
+    await expect(page.locator('[data-glossa-surface=Obscure]')).not.toHaveAttribute('data-glossa-expandable');
+    await expect(page.locator('[data-glossa-token-label][tabindex="0"]')).toHaveCount(1);
     expect(await page.locator('#target').textContent()).toBe(source);
     expect(await archive.locator('[data-glossa-token-surface]').evaluate(node => getComputedStyle(node).textDecorationLine)).toBe('underline');
     expect(await page.locator('#host-link').evaluate(node => getComputedStyle(node).textDecorationColor)).toBe('rgb(20, 98, 196)');
@@ -2885,23 +2886,23 @@ for (const viewportWidth of [1440, 390, 320]) {
     if (viewportWidth === 1440) {
       const responsiveGloss = page.locator('[data-glossa-surface=resilience]');
       const responsiveLabel = responsiveGloss.locator('[data-glossa-token-label]');
-      await expect(responsiveLabel).toHaveAttribute('role', 'button');
+      await expect(responsiveGloss).toHaveAttribute('data-glossa-expandable', 'true');
       await responsiveGloss.evaluate(node => {
         // A wide source makes the viewport, rather than the source width,
         // the limiting factor for this label.
         node.parentElement!.style.fontSize = '52px';
         (node as HTMLElement).style.setProperty('--glossa-font-size', '20px');
       });
-      await expect(responsiveLabel).not.toHaveAttribute('role');
+      await expect(responsiveGloss).not.toHaveAttribute('data-glossa-expandable');
       await page.setViewportSize({ width: 320, height: 900 });
-      await expect(responsiveLabel).toHaveAttribute('role', 'button');
+      await expect(responsiveGloss).toHaveAttribute('data-glossa-expandable', 'true');
       await responsiveGloss.evaluate(node => (node as HTMLElement).style.setProperty('--glossa-font-size', '10px'));
-      await expect(responsiveLabel).not.toHaveAttribute('role');
-      await expect(responsiveLabel).not.toHaveAttribute('tabindex');
-      await responsiveGloss.evaluate(node => (node as HTMLElement).style.setProperty('--glossa-font-size', '20px'));
+      await expect(responsiveGloss).not.toHaveAttribute('data-glossa-expandable');
       await expect(responsiveLabel).toHaveAttribute('role', 'button');
+      await responsiveGloss.evaluate(node => (node as HTMLElement).style.setProperty('--glossa-font-size', '20px'));
+      await expect(responsiveGloss).toHaveAttribute('data-glossa-expandable', 'true');
       await page.setViewportSize({ width: 1440, height: 900 });
-      await expect(responsiveLabel).not.toHaveAttribute('role');
+      await expect(responsiveGloss).not.toHaveAttribute('data-glossa-expandable');
       await archive.locator('[data-glossa-token-surface]').click();
       await expect.poll(() => page.evaluate(() => location.hash)).toBe('#destination');
       await page.evaluate(() => { history.pushState({}, '', '/next'); window.dispatchEvent(new Event('scroll')); });

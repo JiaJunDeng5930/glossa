@@ -438,11 +438,17 @@ test("a long dictionary list scrolls to the chosen meaning and discards the choi
     await expect(popup.getByRole("button", { name: "关闭释义" })).toBeInViewport();
     await page.screenshot({ path: testInfo.outputPath("long.png") });
     expect(await popup.evaluate(panel => panel.clientWidth === panel.scrollWidth)).toBe(true);
-    for (const [width, height] of [[320, 180], [620, 220]] as const) {
+    for (const [width, height] of [[320, 180], [320, 290], [620, 220]] as const) {
       await page.setViewportSize({ width, height });
       await expect(last).toBeInViewport({ ratio: 1 });
+      await expect(popup.locator("strong")).toBeInViewport({ ratio: 1 });
+      await expect.poll(async () => {
+        const word = (await popup.locator("strong").boundingBox())!;
+        return word.y + word.height <= (await list.boundingBox())!.y;
+      }).toBe(true);
       await expect(popup.getByRole("button", { name: "关闭释义" })).toBeInViewport({ ratio: 1 });
       await expect(popup.getByRole("button", { name: "恢复自动" })).toBeInViewport({ ratio: 1 });
+      await expect(popup.getByRole("button", { name: "加入 Anki" })).toBeInViewport({ ratio: 1 });
     }
     // A newly encountered sentence is normally hidden after the first showing.
     // Ask for this word again, then let the host update the existing paragraph.
@@ -453,6 +459,91 @@ test("a long dictionary list scrolls to the chosen meaning and discards the choi
     await label.click();
     await expect(popup.getByRole("button", { pressed: true })).toHaveCount(0);
     expect(addNoteRequests(fixture.http.requests.ankiRequests)).toHaveLength(0);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("one Tab stop follows the article and explicit keyboard and touch actions each create the requested card", async () => {
+  const fixture = await launchExtensionFixture({ hasTouch: true });
+  try {
+    const { context, extensionOrigin, http } = fixture;
+    const settings = await openExtensionOriginPage(context, extensionOrigin);
+    await sendExtensionMessage(settings, createOptionsMessage("settings.patch", { patch: {
+      anki: { endpoint: http.ankiEndpoint }
+    } }));
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 360, height: 580 });
+    await page.route(http.pageUrl, route => route.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: `<!doctype html><style>body { margin: 24px; font: 19px/2 Georgia }</style>
+        <button id="before">前页</button>
+        <main>The lighthouse and the crane.</main>
+        <button id="after">后页</button>`
+    }));
+    await page.goto(http.pageUrl);
+    await expect(page.locator("#glossa-overlay")).toBeAttached();
+    await page.keyboard.press("Alt+g");
+    const notes = () => addNoteRequests(http.requests.ankiRequests);
+    const light = page.locator('[data-glossa-surface="lighthouse"]');
+    const crane = page.locator('[data-glossa-surface="crane"]');
+    const first = light.getByRole("button");
+    const second = crane.getByRole("button");
+    const add = page.getByRole("button", { name: "加入 Anki", exact: true });
+    await expect(first).toBeVisible();
+    await expect(second).toBeVisible();
+    await expect(page.locator('[data-glossa-token-label][tabindex="0"]')).toHaveCount(1);
+    await page.locator("#before").focus();
+    await page.keyboard.press("Tab");
+    await expect(first).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(second).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.locator("#after")).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(second).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("button", { name: "起重机", exact: true })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(second).toBeFocused();
+    await page.keyboard.press("Enter");
+    await add.evaluate(button => (button as HTMLButtonElement).click());
+    await expect(add).toBeVisible();
+    expect(notes()).toHaveLength(0);
+    await page.keyboard.press("Tab");
+    await expect(add).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(crane).toHaveAttribute("data-glossa-feedback", "card-success");
+    await expect(second).toBeFocused();
+    expect(notes()).toHaveLength(1);
+    expect(notes()[0]).toMatchObject({ params: { note: { fields: {
+      Front: "The lighthouse and the <b>crane</b>.", Back: "起重机"
+    } } } });
+
+    await first.tap();
+    await page.keyboard.press("Tab");
+    await expect(add).toBeFocused();
+    await add.tap();
+    await expect(light).toHaveAttribute("data-glossa-feedback", "card-success");
+    expect(notes()).toHaveLength(2);
+    expect(notes()[1]).toMatchObject({ params: { note: { fields: {
+      Front: "The <b>lighthouse</b> and the crane.", Back: expect.stringContaining("灯塔")
+    } } } });
+    await second.tap();
+    await add.tap();
+    const repeat = page.getByRole("dialog", { name: "再次加入 Anki" });
+    await expect(repeat).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(repeat).toHaveCount(0);
+    await expect(second).toBeFocused();
+    expect(notes()).toHaveLength(2);
+    expect(http.requests.ankiCardRequests).toHaveLength(0);
+
+    await page.locator("main").evaluate(main => main.textContent = "The glacier is here.");
+    const glacier = page.locator('[data-glossa-surface="glacier"] [tabindex="0"]');
+    await expect(glacier).toBeVisible();
+    await expect(page.locator('[data-glossa-token-label][tabindex="0"]')).toHaveCount(1);
   } finally {
     await fixture.close();
   }

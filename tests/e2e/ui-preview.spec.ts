@@ -30,9 +30,10 @@ test("the developer preview exercises the built reader, popup, settings and guid
       return comma.getBoundingClientRect().left - word.querySelector("glossa-source")!.getBoundingClientRect().right;
     });
     expect(Math.abs(gap)).toBeLessThan(1);
-    await harbor.evaluate(word => { (word as HTMLElement).style.fontSize = "42px"; });
+    const paragraph = harbor.locator("xpath=ancestor::p[1]");
+    await paragraph.evaluate(node => { (node as HTMLElement).style.fontSize = "42px"; });
     await expect(harbor.getByRole("button")).toHaveAttribute("data-glossa-visual", "港、避难所");
-    await harbor.evaluate(word => { (word as HTMLElement).style.fontSize = ""; });
+    await paragraph.evaluate(node => { (node as HTMLElement).style.fontSize = ""; });
     await expect(harbor.getByRole("button")).toHaveAttribute("data-glossa-visual", "港");
     await page.setViewportSize({ width: 1280, height: 800 });
     const wipes = page.locator('article [data-glossa-surface="wipes"]');
