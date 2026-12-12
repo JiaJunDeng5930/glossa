@@ -7,10 +7,12 @@ test("clocks, live prices and non-English widgets leave the article alone until 
   try {
     const page = await context.newPage();
     const scans: string[] = [];
+    let initialGlossesDone = false;
     page.on("console", async message => {
       if (!message.text().startsWith("[glossa-trace]")) return;
       const event = await message.args()[1]?.jsonValue().catch(() => undefined);
       if (event?.operation === "content.scan") scans.push(event.details.reason);
+      if (event?.operation === "content.scan.done" && event.details.reason === "shortcut") initialGlossesDone = true;
     });
     await page.goto(http.pageUrl);
     await expect(page.locator("#glossa-overlay")).toBeAttached();
@@ -25,7 +27,13 @@ test("clocks, live prices and non-English widgets leave the article alone until 
     });
     await page.keyboard.press("Alt+g");
     await expect(page.locator("[data-glossa-surface=lighthouse]")).toHaveAttribute("data-glossa-status", "ready");
-    await expect.poll(() => scans).toContain("shortcut");
+    await expect.poll(() => initialGlossesDone && scans.includes("shortcut")).toBe(true);
+    // A ready label can still be waiting for its first paint. Let the browser
+    // apply the new line height before measuring unrelated clock updates.
+    await page.evaluate(async () => {
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    });
     const initial = scans.length;
     await page.evaluate(async () => {
       const clock = document.querySelector("time")!.firstChild as Text;
