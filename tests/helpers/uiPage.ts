@@ -141,6 +141,11 @@ export async function installUiRuntime(page: Page, options: UiRuntimeOptions = {
 
 export async function installPopupChrome(page: Page, options: {
   shortcut?: string;
+  cardShortcut?: string;
+  mode?: GlossaSettings["translation"]["mode"];
+  url?: string;
+  loaded?: boolean;
+  booting?: boolean;
   enabled?: boolean;
   toggleError?: boolean;
   malformedToggle?: boolean;
@@ -151,6 +156,7 @@ export async function installPopupChrome(page: Page, options: {
     const sent: unknown[] = [];
     let probeAttempts = 0;
     Reflect.set(window, "__glossaTabMessages", sent);
+    Reflect.set(window, "__glossaReceiverReady", () => { initial.booting = false; });
     Reflect.set(window, "__glossaPopupClosed", false);
     Reflect.set(window, "__glossaProbeAttempts", () => probeAttempts);
     window.close = () => {
@@ -167,13 +173,14 @@ export async function installPopupChrome(page: Page, options: {
         }
       },
       tabs: {
-        async query() { return [{ id: 11 }]; },
+        async query() { return [{ id: 11, url: initial.url, status: initial.loaded ? "complete" : "loading" }]; },
         async sendMessage(tabId: number, message: unknown, transportOptions?: unknown) {
           sent.push(transportOptions ? { tabId, message, options: transportOptions } : { tabId, message });
           const type = (message as { type?: string }).type;
           if (initial.unavailable) throw new Error("Could not establish connection. Receiving end does not exist.");
           if (type === "glossa.getTranslationState") {
             probeAttempts += 1;
+            if (initial.booting) return { ok: true, phase: "booting" };
             if (probeAttempts <= initial.probeFailures) throw new Error("Could not establish connection. Receiving end does not exist.");
             return { ok: true, enabled: initial.enabled };
           }
@@ -184,7 +191,15 @@ export async function installPopupChrome(page: Page, options: {
       }
     });
   }, {
-    settings: { ...DEFAULT_SETTINGS, translateShortcutKey: options.shortcut ?? DEFAULT_SETTINGS.translateShortcutKey },
+    settings: {
+      ...DEFAULT_SETTINGS,
+      translateShortcutKey: options.shortcut ?? DEFAULT_SETTINGS.translateShortcutKey,
+      shortcutKey: options.cardShortcut ?? DEFAULT_SETTINGS.shortcutKey,
+      translation: { ...DEFAULT_SETTINGS.translation, mode: options.mode ?? "dictionary" }
+    },
+    url: options.url ?? "",
+    loaded: options.loaded ?? false,
+    booting: options.booting ?? false,
     enabled: options.enabled ?? false,
     toggleError: options.toggleError ?? false,
     malformedToggle: options.malformedToggle ?? false,

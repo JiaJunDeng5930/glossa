@@ -79,3 +79,35 @@ test("popup localizes pages without a content script", async ({ page }) => {
   await expect(page.locator("#popup-status")).toHaveText("这个页面不支持 Glossa 翻译");
   await expect(page.locator("#popup-status")).not.toContainText("Receiving end");
 });
+
+test("popup shows the actual reading mode and both custom shortcuts", async ({ page }) => {
+  await page.setViewportSize({ width: 322, height: 520 });
+  await loadUiPage(page, "popup");
+  await installPopupChrome(page, { shortcut: "Ctrl+Shift+Meta+K", cardShortcut: "Alt+Shift+V", mode: "dictionary-jev" });
+  await page.addScriptTag({ path: resolve("dist/popup.js"), type: "module" });
+  await expect(page.locator("#reading-mode")).toHaveText("词典 + Jev");
+  await expect(page.locator("#card-shortcut-hint kbd")).toHaveText(["Alt", "Shift", "V"]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("popup explains a restricted page without polling a missing receiver", async ({ page }) => {
+  await loadUiPage(page, "popup");
+  await installPopupChrome(page, { url: "chrome://settings/" });
+  await page.addScriptTag({ path: resolve("dist/popup.js"), type: "module" });
+  await expect(page.locator("#popup-status")).toContainText("浏览器内部页面");
+  expect(await page.evaluate(() => Reflect.get(window, "__glossaTabMessages"))).toEqual([]);
+  await expect(page.locator("#open-options")).toBeEnabled();
+});
+
+test("popup recovers from a stalled initialization without reopening", async ({ page }) => {
+  await page.clock.install();
+  await loadUiPage(page, "popup");
+  await installPopupChrome(page, { booting: true, loaded: true });
+  await page.addScriptTag({ path: resolve("dist/popup.js"), type: "module" });
+  await page.clock.runFor(7_000);
+  await expect(page.locator("#retry-page")).toBeVisible();
+  await page.evaluate(() => (Reflect.get(window, "__glossaReceiverReady") as () => void)());
+  await page.locator("#retry-page").click();
+  await expect(page.locator("#translate-page")).toBeEnabled();
+  await expect(page.locator("#popup-status")).toBeEmpty();
+});
