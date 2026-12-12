@@ -150,6 +150,8 @@ export async function launchExtensionFixture(options: {
       channel: "chromium",
       headless: true,
       args: [
+        // Headless Chrome on macOS can wait on GPU initialization before exposing the first page.
+        ...(process.platform === "darwin" ? ["--disable-gpu"] : []),
         `--disable-extensions-except=${extensionPath}`,
         `--load-extension=${extensionPath}`
       ]

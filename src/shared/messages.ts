@@ -7,6 +7,8 @@ const checked = <T>(validate: (value: unknown) => T): Guard<T> => (value): value
 const settingsResponse: Guard<{settings:GlossaSettings}> = (v): v is {settings:GlossaSettings} => isPlainObject(v) && checked(validateSettings)(v.settings);
 const settingsPatch: Guard<{patch:SettingsPatch}> = (v): v is {patch:SettingsPatch} => isPlainObject(v) && Object.keys(v).length === 1 && checked(validateSettingsPatch)(v.patch);
 const lemmaPayload: Guard<{lemma:string}> = (v): v is {lemma:string} => isPlainObject(v) && Object.keys(v).length === 1 && typeof v.lemma === "string" && v.lemma.trim().length > 0;
+const knownCount: Guard<{ count: number }> = (value): value is { count: number } =>
+  isPlainObject(value) && typeof value.count === "number" && Number.isSafeInteger(value.count) && value.count >= 0;
 const knownRecords: Guard<{records:VocabularyRecord[]}> = (v): v is {records:VocabularyRecord[]} => isPlainObject(v) && Array.isArray(v.records) && v.records.every(isVocabularyRecord);
 const clickedOk: Guard<WordClickedOkPayload> = (v): v is WordClickedOkPayload => isPlainObject(v) && Number.isSafeInteger(v.noteId) && (v.noteId as number) > 0;
 const duplicate: Guard<WordCardDuplicatePayload> = (v): v is WordCardDuplicatePayload => isPlainObject(v) && typeof v.lang === "string" && typeof v.lemma === "string" && typeof v.surface === "string" && isFiniteNumber(v.promptMs);
@@ -16,6 +18,7 @@ const frontend = ["content-script", "options", "onboarding", "popup"] as const;
 export const RpcContract = {
   "settings.get": { sources: frontend, payload: isEmptyPayload, responses: { "settings.response": settingsResponse } },
   "settings.patch": { sources: ["options", "onboarding", "popup"], payload: settingsPatch, responses: { "settings.response": settingsResponse } },
+  "known.words.count": { sources: ["options"], payload: isEmptyPayload, responses: { "known.words.count.result": knownCount } },
   "known.words.list": { sources: ["options"], payload: isEmptyPayload, responses: { "known.words.list.result": knownRecords } },
   "known.words.add": { sources: ["options"], payload: lemmaPayload, responses: { "known.words.changed": isEmptyPayload } },
   "known.words.remove": { sources: ["options"], payload: lemmaPayload, responses: { "known.words.changed": isEmptyPayload } },

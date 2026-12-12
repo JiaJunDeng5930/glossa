@@ -129,6 +129,9 @@ function createLexiconStore(values: Map<string, VocabularyRecord>): LexiconStore
     async getMany(keys): Promise<Map<string, VocabularyRecord>> {
       return readMany(values, keys);
     },
+    async countByState(state: VocabularyState) {
+      return Array.from(values.values()).filter(record => record.state === state).length;
+    },
     async listByState(state: VocabularyState): Promise<VocabularyRecord[]> {
       return Array.from(values.values())
         .filter((record) => record.state === state)

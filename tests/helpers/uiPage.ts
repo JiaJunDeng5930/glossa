@@ -76,6 +76,8 @@ export async function installUiRuntime(page: Page, options: UiRuntimeOptions = {
         } else if (request.type === "settings.patch") {
           patchSettings(request.payload.patch as Record<string, unknown>);
           callback(response(request, "settings.response", { settings }));
+        } else if (request.type === "known.words.count") {
+          callback(response(request, "known.words.count.result", { count: knownRecords.length }));
         } else if (request.type === "known.words.list") {
           callback(response(request, "known.words.list.result", { records: knownRecords }));
         } else if (request.type === "known.words.add") {

@@ -9,6 +9,7 @@ export function createVocabularyService(storage: ExtensionStorage) {
     return lemma;
   };
   return {
+    countKnown: () => storage.lexicon.countByState("known"),
     listKnown: () => storage.lexicon.listByState("known"),
     addKnown: (lemma: string, now: number) => storage.lexicon.addKnown(lemmaFrom(lemma), now),
     removeKnown: (lemma: string) => storage.lexicon.removeKnown(lemmaFrom(lemma)),

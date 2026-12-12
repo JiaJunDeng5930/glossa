@@ -50,6 +50,9 @@ export function createBackgroundMessageHandler(deps: BackgroundMessageHandlerDep
       if (message.type === "settings.patch") {
         return createBackgroundResponse(message, "settings.response", { settings: await settingsService.patch(message.payload.patch) });
       }
+      if (message.type === "known.words.count") {
+        return createBackgroundResponse(message, "known.words.count.result", { count: await vocabularyService.countKnown() });
+      }
       if (message.type === "known.words.list") {
         return createBackgroundResponse(message, "known.words.list.result", { records: await vocabularyService.listKnown() });
       }
