@@ -15,7 +15,8 @@ const inlineCss = `
     max-width: min(100%, 96vw);
     text-align: center;
     /* Use the line's existing leading before reserving extra headroom. */
-    padding-top: max(0px, calc(var(--glossa-font-size) * 1.25 + 6px - (1lh - 1em) / 2));
+    padding-top: max(0px, calc(var(--glossa-font-size) * 1.25 + 5px - (1lh - 1em) / 2));
+    margin-top: clamp(-.3em, (1em - 1lh) * .22, 0px);
   }
   glossa-word[data-glossa-token] > [data-glossa-token-surface] {
     display: inline;
@@ -31,8 +32,8 @@ const inlineCss = `
   glossa-word[data-glossa-token] > :is([data-glossa-token-label], [data-glossa-token-width]) {
     display: block;
     font: 600 var(--glossa-font-size)/1.25 var(--glossa-font-family);
-    padding-inline: 4px;
-    max-width: min(10em, 40vw);
+    padding-inline: 3px;
+    max-width: min(100%, 10em, 40vw);
     letter-spacing: normal;
     word-spacing: normal;
     text-transform: none;
@@ -43,6 +44,9 @@ const inlineCss = `
     user-select: none;
   }
   glossa-word[data-glossa-token] > [data-glossa-token-width] {
+    /* Reserve at most two ideographs plus inset. Punctuation stays next
+       to the source even when a model returns a sentence-length gloss. */
+    max-width: min(2.5em, 40vw);
     height: 0;
     visibility: hidden;
   }
@@ -58,20 +62,21 @@ const inlineCss = `
     -webkit-text-fill-color: currentColor;
     background: color-mix(in srgb, var(--glossa-bg-color) var(--glossa-bg-alpha), transparent);
     transform: translateX(-50%);
-    animation: glossa-label-enter 120ms ease-out both;
   }
   glossa-word[data-glossa-token] > [data-glossa-token-label][role="button"] {
-    padding-right: 18px;
     cursor: pointer;
     pointer-events: auto;
   }
-  glossa-word[data-glossa-expandable="true"] > [data-glossa-token-width] { padding-right: 18px; }
   glossa-word [data-glossa-token-label][role="button"]::after {
-    content: "⌄";
+    content: "";
     position: absolute;
-    right: 4px;
-    top: -1px;
-    font: 700 1em/1.25 system-ui;
+    right: 0;
+    bottom: 0;
+    width: 5px;
+    height: 5px;
+    background: currentColor;
+    clip-path: polygon(100% 0, 100% 100%, 0 100%);
+    opacity: .72;
   }
   glossa-word [data-glossa-token-label][role="button"]:is(:hover, [aria-expanded=true]) {
     box-shadow: inset 0 0 0 1px currentColor;
@@ -117,10 +122,6 @@ const inlineCss = `
   }
   glossa-word[data-glossa-display-kind=feedback]:is([data-glossa-feedback=card-error], [data-glossa-status=error]:not([data-glossa-feedback])) > [data-glossa-token-label]::after {
     transform: translate(-50%, -50%) rotate(-45deg);
-  }
-  @keyframes glossa-label-enter { from { opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) {
-    glossa-word[data-glossa-token] > [data-glossa-token-label] { animation: none; }
   }
   @media print {
     glossa-word[data-glossa-token] { display: contents; }

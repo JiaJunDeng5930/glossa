@@ -20,6 +20,21 @@ test("the developer preview exercises the built reader, popup, settings and guid
     const word = page.locator('article [data-glossa-surface="lighthouse"]').first();
     await expect(word).toHaveAttribute("data-glossa-status", "ready");
     await page.locator("article p").nth(1).scrollIntoViewIfNeeded();
+    await page.setViewportSize({ width: 320, height: 1600 });
+    const harbor = page.locator('article [data-glossa-surface="harbor"]');
+    await expect(harbor.getByRole("button")).toHaveAttribute("data-glossa-visual", "港");
+    const gap = await harbor.evaluate(word => {
+      const comma = document.createRange();
+      comma.setStart(word.nextSibling!, 0);
+      comma.setEnd(word.nextSibling!, 1);
+      return comma.getBoundingClientRect().left - word.querySelector("glossa-source")!.getBoundingClientRect().right;
+    });
+    expect(Math.abs(gap)).toBeLessThan(1);
+    await harbor.evaluate(word => { (word as HTMLElement).style.fontSize = "42px"; });
+    await expect(harbor.getByRole("button")).toHaveAttribute("data-glossa-visual", "港、避难所");
+    await harbor.evaluate(word => { (word as HTMLElement).style.fontSize = ""; });
+    await expect(harbor.getByRole("button")).toHaveAttribute("data-glossa-visual", "港");
+    await page.setViewportSize({ width: 1280, height: 800 });
     const wipes = page.locator('article [data-glossa-surface="wipes"]');
     await expect(wipes).toHaveAttribute("data-glossa-display", "擦");
     await wipes.getByRole("button").click();
