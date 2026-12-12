@@ -773,7 +773,7 @@ async function boot(): Promise<void> {
 
   const watch: MutationObserverInit = {
     childList: true, characterData: true, subtree: true,
-    attributeFilter: ["class", "style", "hidden", "open", "aria-hidden", "inert", "contenteditable", "translate", "role"]
+    attributeFilter: ["class", "style", "hidden", "open", "aria-hidden", "inert", "contenteditable", "translate", "role", "slot", "name"]
   };
   observer = new MutationObserver(mutations => {
     if (stopped) return;

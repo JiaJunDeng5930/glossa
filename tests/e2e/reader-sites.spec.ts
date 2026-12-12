@@ -234,3 +234,64 @@ test("keeps labels aligned in narrow tables, mixed-direction lists and zoomed co
   expect(await page.locator("article").textContent()).toBe(text);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test("discovers a component upgraded after activation and follows later rewrites inside nested open roots", async ({ openReader }) => {
+  const page = await openReader(`
+    <style>late-reader { display: block }</style>
+    <p>The lighthouse is here.</p>
+    <late-reader></late-reader>
+    <section id="sealed"></section>`);
+  await page.keyboard.press("Alt+g");
+  await expect(page.locator("[data-glossa-surface=lighthouse]")).toHaveAttribute("data-glossa-status", "ready");
+  await page.evaluate(() => {
+    const hidden = document.querySelector("#sealed")!.attachShadow({ mode: "closed" });
+    hidden.innerHTML = "<p>A distant quasar.</p>";
+    Reflect.set(window, "sealed", hidden);
+    customElements.define("late-reader", class extends HTMLElement {
+      connectedCallback() {
+        const column = document.createElement("section");
+        column.attachShadow({ mode: "open" }).innerHTML = "<p>A glacier reaches the sea.</p>";
+        this.attachShadow({ mode: "open" }).append(column);
+      }
+    });
+  });
+  const article = page.locator("late-reader p");
+  await expect(article.locator("[data-glossa-surface=glacier]")).toHaveAttribute("data-glossa-status", "ready");
+  await article.evaluate(p => { p.textContent = "A crane at the harbor."; });
+  await expect(article.locator("[data-glossa-surface=crane]")).toBeVisible();
+  await expect(article.locator("[data-glossa-surface=glacier]")).toHaveCount(0);
+  await expect(article).toHaveText("A crane at the harbor.");
+  expect(await page.evaluate(() => (Reflect.get(window, "sealed") as ShadowRoot).innerHTML)).toBe("<p>A distant quasar.</p>");
+  await page.keyboard.press("Alt+g");
+  await expect(article.locator("glossa-word")).toHaveCount(0);
+  await expect(article).toHaveText("A crane at the harbor.");
+});
+
+test("honors slot visibility when an article moves between a visible column and a hidden one", async ({ openReader }) => {
+  const page = await openReader(`
+    <reader-chapters>
+      <p slot="open">A lighthouse at dusk.</p>
+      <p slot="next">An enormous glacier.</p>
+    </reader-chapters>`);
+  await page.locator("reader-chapters").evaluate(host => {
+    host.attachShadow({ mode: "open" }).innerHTML = '<slot name="open"></slot><aside aria-hidden="true"><slot name="next"></slot></aside>';
+  });
+  await page.keyboard.press("Alt+g");
+  await expect(page.locator("[data-glossa-surface=lighthouse]")).toHaveAttribute("data-glossa-status", "ready");
+  await expect(page.locator("[slot=next] glossa-word")).toHaveCount(0);
+  await page.locator("reader-chapters").evaluate(host => {
+    const [first, second] = host.querySelectorAll("p");
+    first!.slot = "next";
+    second!.slot = "open";
+  });
+  await expect(page.locator("[data-glossa-surface=glacier]")).toHaveAttribute("data-glossa-status", "ready");
+  await expect(page.locator("[slot=next] glossa-word")).toHaveCount(0);
+  await page.locator("reader-chapters").evaluate(host => {
+    host.shadowRoot!.querySelector('[name=open]')!.setAttribute("name", "other");
+  });
+  await expect(page.locator("reader-chapters glossa-word")).toHaveCount(0);
+  await page.locator("reader-chapters").evaluate(host => {
+    host.shadowRoot!.querySelector('[name=other]')!.setAttribute("name", "open");
+  });
+  await expect(page.locator("[data-glossa-surface=glacier]")).toBeVisible();
+});

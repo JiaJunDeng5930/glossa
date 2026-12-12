@@ -18,7 +18,16 @@ export function isExcludedBranch(node: Node): boolean {
   return Boolean(element?.closest("script,style,textarea,pre,code,svg,canvas,[inert],[aria-hidden='true' i],[hidden],[contenteditable]:not([contenteditable='false' i])"));
 }
 
+// Light DOM children without a matching slot, and fallback content of an
+// occupied slot, remain connected even though the reader cannot see them.
+function isDistributed(node: Text | Element): boolean {
+  const parent = node.parentElement;
+  if (parent?.shadowRoot && !node.assignedSlot) return false;
+  return !(parent instanceof HTMLSlotElement && parent.assignedNodes().length);
+}
+
 export function isReadableElement(element: Element, includeSource = false, policy: ReadingPolicy = "automatic"): boolean {
+  if (!isDistributed(element)) return false;
   if (includeSource && occurrencesFor(element.ownerDocument).sourceScaffold(element)) return true;
   if (isPermanentExclusion(element) || element.matches(EXCLUDED) || (policy === "automatic" && element.matches(CHROME))) return false;
   const style = element.ownerDocument.defaultView?.getComputedStyle(element);
@@ -44,7 +53,7 @@ export function composedParent(node: Node): Element | null {
 }
 
 export function isReadableText(node: Text, policy: ReadingPolicy = "selection", cache?: WeakMap<Element, boolean>): boolean {
-  if (!node.isConnected || node.ownerDocument.designMode === "on") return false;
+  if (!node.isConnected || node.ownerDocument.designMode === "on" || !isDistributed(node)) return false;
   if (policy === "automatic" && !supportsInlineLayout(node)) return false;
   const ancestors: Element[] = [];
   let readable = true;
