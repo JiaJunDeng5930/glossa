@@ -11,6 +11,8 @@ type TextParent = Element | ShadowRoot;
  */
 export class ViewportText {
   private readonly intersections: IntersectionObserver;
+  private readonly componentSizes?: ResizeObserver;
+  private roots = new WeakSet<ShadowRoot>();
   private observed = new WeakSet<Element>();
   private textBranches = new WeakSet<Element>();
   private readonly visible = new Set<Element>();
@@ -21,6 +23,19 @@ export class ViewportText {
   private started = false;
 
   constructor(private readonly doc: Document, changed: () => void) {
+    // attachShadow itself emits no mutation. An initially empty custom
+    // element often gets its first real box when it upgrades. Stop watching
+    // its size as soon as we can observe its open root directly.
+    if (typeof ResizeObserver !== "undefined") {
+      this.componentSizes = new ResizeObserver(entries => {
+        let discovered = false;
+        for (const { target } of entries) {
+          if (!target.isConnected) this.componentSizes?.unobserve(target);
+          else if (this.discoverRoot(target)) discovered = true;
+        }
+        if (discovered) changed();
+      });
+    }
     this.intersections = new IntersectionObserver(entries => {
       let revealed = false;
       for (const { target, isIntersecting } of entries) {
@@ -39,6 +54,8 @@ export class ViewportText {
 
   reset(): void {
     this.intersections.disconnect();
+    this.componentSizes?.disconnect();
+    this.roots = new WeakSet();
     this.observed = new WeakSet();
     this.textBranches = new WeakSet();
     this.visible.clear();
@@ -47,6 +64,13 @@ export class ViewportText {
     this.branch = undefined;
     this.pending.clear();
     this.started = false;
+  }
+
+  private discoverRoot(host: Element): boolean {
+    if (!host.shadowRoot || this.roots.has(host.shadowRoot)) return false;
+    this.componentSizes?.unobserve(host);
+    this.pending.add(host);
+    return true;
   }
 
   changed(mutation: MutationRecord): boolean {
@@ -60,10 +84,12 @@ export class ViewportText {
     } else if (mutation.type === "characterData") {
       this.pending.add(mutation.target);
     } else if (mutation.target instanceof Element) {
+      if (mutation.attributeName === "name" && !(mutation.target instanceof HTMLSlotElement)) return false;
+      const discovered = this.discoverRoot(mutation.target);
       const style = mutation.attributeName === "style" || mutation.attributeName === "class";
       // Spinners, progress bars, and animated icons often change every frame.
       // Their siblings' visibility is independently tracked by intersections.
-      if (style && !this.textBranches.has(mutation.target) && !mutation.target.shadowRoot) return false;
+      if (style && !discovered && !this.textBranches.has(mutation.target)) return false;
       if (this.observed.has(mutation.target)) this.recheck.add(mutation.target);
       if (!style) this.pending.add(mutation.target);
     }
@@ -96,7 +122,7 @@ export class ViewportText {
     for (const owner of [...this.visible, ...this.boxless]) {
       if (!owner.isConnected) { this.forget(owner); continue; }
       this.collectDirectText(owner, current, onExistingWord);
-      if (owner.shadowRoot) this.collectDirectText(owner.shadowRoot, current, onExistingWord);
+      if (owner.shadowRoot && !this.discoverRoot(owner)) this.collectDirectText(owner.shadowRoot, current, onExistingWord);
     }
     current.sort(documentOrder);
     for (const text of current) yield accept(text);
@@ -118,13 +144,19 @@ export class ViewportText {
             if (isPermanentExclusion(node)) { stats.rejectedBySubtree++; yield; continue; }
             if (node.firstChild) stack.push(node.firstChild);
             if (node.shadowRoot) {
-              onShadowRoot?.(node.shadowRoot);
+              if (!this.roots.has(node.shadowRoot)) {
+                this.componentSizes?.unobserve(node);
+                this.roots.add(node.shadowRoot);
+                onShadowRoot?.(node.shadowRoot);
+              }
               if (node.shadowRoot.firstChild) stack.push(node.shadowRoot.firstChild);
+            } else if (node.localName.includes("-")) {
+              this.componentSizes?.observe(node);
             }
           } else if (node instanceof Text && /[A-Za-z]/.test(node.data)) {
             const owner = node.parentElement ?? (node.parentNode instanceof ShadowRoot ? node.parentNode.host : undefined);
             if (owner) {
-              for (let branch: Element | null = owner; branch && !this.textBranches.has(branch); branch = composedParent(branch)) {
+              for (let branch: Element | null = node.assignedSlot ?? owner; branch && !this.textBranches.has(branch); branch = composedParent(branch)) {
                 this.textBranches.add(branch);
               }
             }
@@ -169,6 +201,7 @@ export class ViewportText {
   }
 
   private forget(element: Element): void {
+    if (element.localName.includes("-")) this.componentSizes?.unobserve(element);
     if (!this.observed.delete(element)) return;
     this.intersections.unobserve(element);
     this.visible.delete(element);
