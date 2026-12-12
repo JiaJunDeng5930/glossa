@@ -176,7 +176,7 @@ export async function scanDocumentTextInChunks(
         continue;
       }
       if (probe) {
-        const location = textNode.isConnected
+        const location = textNode.isConnected && nodeEndOffset <= textNode.length
           ? { node: textNode, start: nodeStartOffset, end: nodeEndOffset }
           : registry.locate({ textNode, nodeStartOffset, nodeEndOffset, surface });
         if (!location || !hasRenderableRange(probe, location, options.requireViewportRange ? clipping : undefined)) {

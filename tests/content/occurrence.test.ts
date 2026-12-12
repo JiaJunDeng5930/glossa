@@ -50,7 +50,10 @@ describe('source occurrences', () => {
     const registry = occurrencesFor(document);
     expect(registry.identify(source, 0, source.length, 'novel')).toBe(token.id);
     overlay.clear();
-    expect(source.isConnected).toBe(true);
+    expect(token.textNode.isConnected).toBe(true);
+    expect(document.querySelector('p')!.childNodes).toHaveLength(1);
+    expect(token.textNode.data).toBe('A novel archive appears.');
+    expect(registry.identify(token.textNode, 2, 7, 'novel')).toBe(token.id);
     expect(registry.valid(token)).toBe(true);
   });
 });

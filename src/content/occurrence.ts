@@ -3,7 +3,14 @@ import { createSentenceContextResolver } from './context';
 import { isReadableText, type ReadingPolicy } from './readability';
 
 interface Segment { node: Text; start: number; end: number }
-interface Source { segments: Segment[]; occurrences: Map<string, string> }
+interface Source {
+  original: Text;
+  segments: Segment[];
+  occurrences: Map<string, string>;
+  wrappers: number;
+  initial?: string;
+  guard?: Text;
+}
 interface Slice { source: Source; start: number; end: number }
 export interface SourceHandles { wrapper: HTMLElement; surface: HTMLElement }
 const registries = new WeakMap<Document, OccurrenceRegistry>();
@@ -19,18 +26,20 @@ export class OccurrenceRegistry {
   private sequence = 0;
   private slices = new WeakMap<Text, Slice>();
   private tokens = new Map<string, ScannedToken>();
-  private handles = new Map<string, SourceHandles>();
+  private handles = new Map<string, SourceHandles & { source: Source }>();
   private wrappers = new WeakMap<Node, string>();
   private expectedMutations: MutationRecord[] = [];
   private mutationObserver: MutationObserver;
   private roots = new WeakSet<Node>();
   private sourceRevision = 0;
+  private selected: { anchor: Node | null; focus: Node | null } | null | undefined;
   private geometryRevisions = new WeakMap<ScannedToken, number>();
   private verifiedRevisions = new WeakMap<ScannedToken, number>();
   private contextResolvers = new Map<ReadingPolicy, ReturnType<typeof createSentenceContextResolver>>();
   constructor(private doc: Document) {
     this.mutationObserver = new MutationObserver((records) => this.invalidateContexts(records));
     this.observe(doc);
+    doc.addEventListener("selectionchange", () => { this.selected = undefined; });
   }
   observe(root: Node): void {
     if (this.roots.has(root)) return;
@@ -62,7 +71,7 @@ export class OccurrenceRegistry {
   slice(node: Text, start: number, end: number): Slice {
     let slice = this.slices.get(node);
     if (!slice) {
-      const source: Source = { segments: [{ node, start: 0, end: node.length }], occurrences: new Map() };
+      const source: Source = { original: node, wrappers: 0, segments: [{ node, start: 0, end: node.length }], occurrences: new Map() };
       slice = { source, start: 0, end: node.length };
       this.slices.set(node, slice);
     }
@@ -93,7 +102,108 @@ export class OccurrenceRegistry {
     source.occurrences = relocated;
   }
   private invalidateContexts(records: MutationRecord[]): void {
-    if (records.length) this.invalidate();
+    if (!records.length) return;
+    this.invalidate();
+    if (!this.handles.size) return;
+    for (const record of records) {
+      if (record.type === "characterData" && record.target.nodeType === 3) {
+        this.reconcileOriginal(record.target as Text);
+      } else if (record.type === "childList") {
+        for (const removed of record.removedNodes) {
+          if (removed.nodeType === 3 && !removed.parentNode) this.reconcileOriginal(removed as Text, record);
+        }
+      }
+    }
+  }
+
+  // The original Text remains an empty child of its parent. A framework
+  // writing to that handle owns the whole run. Editing a visible segment
+  // owns just that segment. Never discard content inserted by the page.
+  private reconcileOriginal(node: Text, removal?: MutationRecord): void {
+    const source = this.slices.get(node)?.source;
+    if (!source?.wrappers || node !== source.original || source.initial === undefined) return;
+    const guard = source.guard;
+    // Node.normalize() removes both empty nodes. Removing just the original
+    // is a host deletion, and should remove its generated text as well.
+    if (!guard?.parentNode || guard.data || guard !== (removal ? removal.previousSibling : node.previousSibling)) return;
+    let sibling = guard.previousSibling;
+    const run: ChildNode[] = [guard];
+    for (let index = source.segments.length - 1; index >= 0; index--) {
+      const segment = source.segments[index]!;
+      const part = segment.node;
+      if (part.data !== source.initial.slice(segment.start, segment.end)) return;
+      const token = this.findFromNode(part);
+      const handles = token && this.handles.get(token.id);
+      if (handles && (handles.surface.childNodes.length !== 1 || handles.surface.firstChild !== part)) return;
+      const owned = handles?.wrapper ?? part;
+      if (owned !== sibling) return;
+      run.push(owned);
+      sibling = owned.previousSibling;
+    }
+    this.mutate(() => { for (const part of run) part.remove(); });
+    this.slices.delete(node);
+    source.occurrences.clear();
+    source.segments = [];
+  }
+
+  // A Selection follows DOM nodes, so splitting one at a selected character
+  // can collapse an endpoint. Map just the affected endpoints through the
+  // source offsets; leave the rest to the browser (including other ranges).
+  private preserveSelection(source: Source): (() => void) | undefined {
+    // Reading Selection after each DOM write forces layout in Chromium.
+    // Cache the endpoints until the user or this registry changes them.
+    if (this.selected === null) return;
+    const selection = this.doc.getSelection();
+    if (!selection) return;
+    if (!this.selected) {
+      this.selected = selection.isCollapsed ? null : { anchor: selection.anchorNode, focus: selection.focusNode };
+    }
+    const selected = this.selected;
+    if (!selected || !source.segments.some(part => part.node === selected.anchor || part.node === selected.focus)) return;
+    const sourceOffset = (node: Node | null, offset: number) => {
+      const segment = source.segments.find(part => part.node === node);
+      return segment && segment.start + offset;
+    };
+    const anchor = sourceOffset(selection.anchorNode, selection.anchorOffset);
+    const focus = sourceOffset(selection.focusNode, selection.focusOffset);
+    if (anchor === undefined && focus === undefined) return;
+    return () => {
+      const point = (position: number | undefined, current: Node | null, offset: number) => {
+        if (position === undefined) return current && { node: current, offset };
+        const segment = source.segments.find(part => part.start <= position && part.end >= position && part.node.isConnected);
+        if (segment && position - segment.start <= segment.node.length) {
+          return { node: segment.node, offset: position - segment.start };
+        }
+      };
+      const a = point(anchor, selection.anchorNode, selection.anchorOffset);
+      const f = point(focus, selection.focusNode, selection.focusOffset);
+      if (a && f && a.node.getRootNode() === f.node.getRootNode()) {
+        selection.setBaseAndExtent(a.node, a.offset, f.node, f.offset);
+        this.selected = { anchor: a.node, focus: f.node };
+      }
+    };
+  }
+
+  private joinSource(source: Source): void {
+    delete source.initial;
+    if (source.guard && !source.guard.length) source.guard.remove();
+    delete source.guard;
+    const { original, segments } = source;
+    // Never normalize the host paragraph. Adjacent text the page created,
+    // inserted markup and text moved elsewhere all have their own identity.
+    const contiguous = segments.every((segment, index) =>
+      segment.node.nextSibling === (segments[index + 1]?.node ?? original));
+    if (!original.parentNode || original.length || !contiguous || !segments.length) {
+      for (const segment of segments) this.slices.delete(segment.node);
+      if (this.slices.get(original)?.source === source) this.slices.delete(original);
+      return;
+    }
+    this.synchronizeSource(source);
+    const current = segments.map(segment => segment.node.data).join("");
+    original.data = current;
+    for (const segment of segments) segment.node.remove();
+    source.segments = [{ node: original, start: 0, end: current.length }];
+    this.slices.set(original, { source, start: 0, end: current.length });
   }
   invalidate(): void {
     this.sourceRevision++;
@@ -187,6 +297,9 @@ export class OccurrenceRegistry {
     if (!parent) return false;
     const slice = this.slice(node, 0, node.length);
     const old = slice.source.segments.find((part) => part.node === node)!;
+    const restoreSelection = this.preserveSelection(slice.source);
+    const keepOriginal = node === slice.source.original;
+    if (slice.source.wrappers++ === 0) slice.source.initial = slice.source.original.data;
     const before = this.doc.createTextNode(node.data.slice(0, start));
     const surface = this.doc.createTextNode(node.data.slice(start, end));
     const after = this.doc.createTextNode(node.data.slice(end));
@@ -197,7 +310,7 @@ export class OccurrenceRegistry {
     for (const part of next) this.slices.set(part.node, { source: slice.source, start: part.start, end: part.end });
     slice.source.segments.splice(slice.source.segments.indexOf(old), 1, ...next);
     this.tokens.set(token.id, token);
-    this.handles.set(token.id, handles);
+    this.handles.set(token.id, { ...handles, source: slice.source });
     this.wrappers.set(handles.wrapper, token.id);
     this.mutate(() => {
       handles.surface.append(surface);
@@ -205,13 +318,23 @@ export class OccurrenceRegistry {
       if (before.length) fragment.append(before);
       fragment.append(handles.wrapper);
       if (after.length) fragment.append(after);
-      parent.replaceChild(fragment, node);
+      if (keepOriginal) {
+        slice.source.guard = this.doc.createTextNode("");
+        fragment.append(slice.source.guard);
+        node.data = "";
+        parent.insertBefore(fragment, node);
+      } else {
+        parent.replaceChild(fragment, node);
+      }
     });
+    restoreSelection?.();
     return true;
   }
   unwrap(id: string): void {
     const handles = this.handles.get(id);
     if (!handles) return;
+    const { source } = handles;
+    const restoreSelection = this.preserveSelection(source);
     this.mutate(() => {
       if (handles.wrapper.parentNode) {
         const fragment = this.doc.createDocumentFragment();
@@ -219,7 +342,9 @@ export class OccurrenceRegistry {
         if (handles.wrapper.contains(handles.surface)) fragment.append(...Array.from(handles.surface.childNodes));
         handles.wrapper.replaceWith(fragment);
       }
+      if (--source.wrappers === 0) this.joinSource(source);
     });
+    restoreSelection?.();
     this.handles.delete(id);
     this.tokens.delete(id);
     this.wrappers.delete(handles.wrapper);
