@@ -6,15 +6,16 @@
     <meta name="theme-color" content="#f4f1e9">
     <meta name="description" content="Glossa 为英文网页里的生词标上中文。用内置词典离线阅读，也能按上下文选义，把生词连同原句加入 Anki。">
     <title>Glossa · 给英文网页里的生词加上中文注释</title>
+    <link rel="preload" href="./assets/lighthouse.webp" as="image" fetchpriority="high">
     <link rel="icon" href="./favicon.svg">
     <link rel="stylesheet" href="./styles/global.css">
     <script src="./reading.js" defer></script>
   </head>
-  <body>
+  <body id="top">
     <a class="skip-link" href="#main">跳到正文</a>
     <header class="site-header frame">
-      <a class="brand" href="#main" aria-label="Glossa 首页">
-        <img src="./assets/logo.png" width="640" height="360" alt="Glossa">
+      <a class="brand" href="#top" aria-label="Glossa 首页">
+        <img src="./assets/logo.png" width="640" height="360" alt="Glossa" decoding="async" fetchpriority="low">
       </a>
       <nav class="site-nav" aria-label="主导航">
         <a href="#story">试读</a>
@@ -23,15 +24,15 @@
         <a href="https://github.com/JiaJunDeng5930/glossa" target="_blank" rel="noreferrer" lang="en">GitHub<span aria-hidden="true"> ↗</span></a>
       </nav>
       <a class="header-download" href="https://github.com/JiaJunDeng5930/glossa/releases/latest" target="_blank" rel="noreferrer">
-        下载扩展 <span aria-hidden="true">↓</span>
+        下载扩展 <span aria-hidden="true">↗</span>
       </a>
     </header>
     <main id="main">
       <div class="hero frame">
         <section aria-labelledby="hero-title" class="intro">
-          <p class="kicker">Chrome 英文阅读扩展</p>
+          <p class="kicker">Chrome 桌面版 · 英文阅读扩展</p>
           <h1 id="hero-title">读英文，<br>不用来回<span>查词</span>。</h1>
-          <p class="lead">Glossa 只在生词上方标注中文，熟词保留原样。按住 Alt 点击单词，就能连同原句一起加入 Anki。</p>
+          <p class="lead"><span translate="no">Glossa</span> 只在生词上方标注中文。<br>连上 Anki，用原句复习刚读到的词。</p>
           <div class="hero-actions">
             <a class="button-primary" href="https://github.com/JiaJunDeng5930/glossa/releases/latest" target="_blank" rel="noreferrer">
               下载 Glossa <span aria-hidden="true">↗</span>
@@ -41,7 +42,7 @@
           <p class="byline">免费开源 <span>·</span> 内置 40 万词条 <span>·</span> 可离线使用</p>
         </section>
 
-        <article class="story paper" id="story" aria-labelledby="story-title" translate="no">
+        <article class="story paper" id="story" tabindex="-1" aria-labelledby="story-title" translate="no">
           <div class="story-top">
             <h2 lang="en" id="story-title">The Last Light</h2>
             <div class="segmented" role="group" aria-label="试读方式" data-enhance>
@@ -50,11 +51,11 @@
             </div>
           </div>
           <img class="coast" width="1314" height="438" src="./assets/lighthouse.webp" fetchpriority="high" alt="落日映在海面上，帆船正驶向岬角的灯塔。">
-          <p lang="en" class="passage"><span>At <button class="word" disabled><ruby>dusk<rt lang="zh-CN">黄昏</rt></ruby></button>, a pale <button class="word" disabled><ruby>beam<rt lang="zh-CN">光束</rt></ruby></button> of light crosses the bay.</span>
-            <span>From the shore, we watch a <button class="word" disabled><ruby>sailboat<rt lang="zh-CN">帆船</rt></ruby></button> pass the <button class="word" disabled><ruby>lighthouse<rt lang="zh-CN">灯塔</rt></ruby></button> and slowly fade from view.</span></p>
+          <p lang="en" class="passage"><span>At <ruby>dusk<rt lang="zh-CN"><span>黄昏</span></rt></ruby>, a pale <ruby>beam<rt lang="zh-CN"><span>光束</span></rt></ruby> of light crosses the bay.</span>
+            <span>From the shore, we watch a <ruby>sailboat<rt lang="zh-CN"><span>帆船</span></rt></ruby> pass the <ruby>lighthouse<rt lang="zh-CN"><span>灯塔</span></rt></ruby> and slowly fade from view.</span></p>
           <div class="reading-hint" data-enhance>
-            <span><span class="index-hand" aria-hidden="true">☞</span> <span id="sample-hint">点一个带下划线的词，预览复习卡片</span></span>
-            <span class="hint-shortcut" aria-hidden="true"><kbd>Alt</kbd> + <kbd>G</kbd> 切换</span>
+            <span><span class="index-hand" aria-hidden="true">☞</span> <span id="sample-hint" aria-live="polite">点带下划线的词，预览复习卡片</span></span>
+            <span class="hint-shortcut"><kbd data-modifier>Alt</kbd> + <kbd>G</kbd> 切换标注</span>
           </div>
           <noscript>开启 JavaScript 可切换原文和标注，试做复习卡片。</noscript>
         </article>
@@ -64,15 +65,15 @@
         <div class="frame">
           <div class="section-heading">
             <p class="kicker">阅读设置</p>
-            <h2 id="details-title">按你的习惯，给生词加注。</h2>
+            <h2 id="details-title">读懂一个词，再把它记住。</h2>
           </div>
           <div class="examples">
             <article>
               <div class="number">01</div>
               <h3>跳过熟词</h3>
-              <p>选择和自己水平相近的词表。换一份词表试试，看哪些词还需要中文提示。</p>
+              <p>选一份和自己水平相近的词表。试着换一换，看看哪些词还会标上中文。</p>
               <div class="example">
-                <p lang="en" class="level-text" aria-live="polite" translate="no">At <ruby data-known="cet4">dusk<rt lang="zh-CN">黄昏</rt></ruby>, a <ruby data-known="senior cet4">distant<rt lang="zh-CN">远处的</rt></ruby> <ruby>lighthouse<rt lang="zh-CN">灯塔</rt></ruby> came into view.</p>
+                <p lang="en" class="level-text" aria-live="polite" translate="no">At <ruby data-known="cet4">dusk<rt lang="zh-CN"><span>黄昏</span></rt></ruby>, a <ruby data-known="senior cet4">distant<rt lang="zh-CN"><span>远处的</span></rt></ruby> <ruby>lighthouse<rt lang="zh-CN"><span>灯塔</span></rt></ruby> came into view.</p>
                 <div class="segmented" role="group" aria-label="试换基础词表" data-enhance>
                   <button type="button" data-level="junior" aria-pressed="true">初中</button>
                   <button type="button" data-level="senior" aria-pressed="false">高中</button>
@@ -82,21 +83,23 @@
             </article>
             <article>
               <div class="number">02</div>
-              <h3>根据语境选义</h3>
-              <p>内置词典可以离线查词。选择在线 AI 或 Jev，还能根据前后文区分同一个词的不同用法。</p>
+              <h3>按语境选词义</h3>
+              <p>本地词典让你自己选义。水边的 <i lang="en" translate="no">crane</i> 是一只鹤，还是一台起重机？</p>
               <div class="example" translate="no">
-                <p lang="en">A boat by the river <ruby>bank<rt lang="zh-CN">河岸</rt></ruby>.</p>
-                <p lang="en">A loan from the <ruby>bank<rt lang="zh-CN">银行</rt></ruby>.</p>
-                <small>在线选义示例</small>
+                <p lang="en" class="sense-text" aria-live="polite">A <ruby id="sense-word">crane<rt lang="zh-CN"><span>鹤</span></rt></ruby> stood by the water.</p>
+                <div class="segmented" role="group" aria-label="选择 crane 在这句话里的词义" data-enhance>
+                  <button type="button" data-sense aria-pressed="true">鹤</button>
+                  <button type="button" data-sense aria-pressed="false">起重机</button>
+                </div>
               </div>
             </article>
             <article>
               <div class="number">03</div>
               <h3>用原句复习</h3>
-              <p>连接 Anki 后，按住 <kbd>Alt</kbd> 点击单词。使用本地词典时，卡片正面是原句，背面是词义。</p>
+              <p>连接 Anki 后，按住 <kbd data-modifier>Alt</kbd> 点击单词。卡片正面保留原句，背面只写你选的词义。</p>
               <div class="example">
-                <p lang="en" translate="no">At <strong>dusk</strong>, a pale beam of light crosses the bay.</p>
-                <button class="text-link" id="sample-card" type="button" data-enhance>预览卡片 <span aria-hidden="true">↗</span></button>
+                <p class="card-pair" translate="no"><strong lang="en">crane</strong> <span aria-hidden="true">→</span> <span lang="zh-CN" id="chosen">鹤</span></p>
+                <button class="text-link" id="sample-card" type="button" aria-haspopup="dialog" aria-describedby="chosen" data-enhance>预览卡片 <span aria-hidden="true">→</span></button>
               </div>
             </article>
           </div>
@@ -106,20 +109,27 @@
       <section class="installation frame" id="install" aria-labelledby="install-title">
         <div>
           <p class="kicker">安装指南</p>
-          <h2 id="install-title">开始读第一篇。</h2>
-          <p>使用桌面版 Chrome。安装后直接按 <kbd>Alt</kbd> + <kbd>G</kbd> 开启本地词典，无需 API 密钥。</p>
-          <a class="button-primary" href="https://github.com/JiaJunDeng5930/glossa/releases/latest" target="_blank" rel="noreferrer">下载最新版本 <span aria-hidden="true">↗</span></a>
+          <h2 id="install-title">在电脑上安装 <span translate="no">Glossa</span></h2>
+          <p><span translate="no">Glossa</span> 适用于桌面版 Chrome。首次使用默认离线查词，不用注册或填写 API 密钥。</p>
+          <div class="install-actions">
+            <a class="button-primary" id="release" href="https://github.com/JiaJunDeng5930/glossa/releases/latest" target="_blank" rel="noreferrer">下载最新版本 <span aria-hidden="true">↗</span></a>
+            <button type="button" class="text-link" id="copy-release" data-enhance>复制下载链接</button>
+          </div>
+          <code id="release-address" hidden></code>
+          <output id="release-status" role="status"></output>
         </div>
         <ol class="steps">
           <li><div><h3>下载并解压</h3><p>在 GitHub 发布页的 Assets 中下载 <code>glossa-extension-*.zip</code>，解压到一个可以长期保留的文件夹。</p></div></li>
-          <li><div><h3>打开扩展程序管理页</h3><p>将下面的地址粘贴到 Chrome 地址栏，按回车后打开右上角的「开发者模式」。</p>
+          <li><div><h3>打开扩展程序管理页</h3><p>将下面的地址粘贴到 Chrome 地址栏。按回车后，打开右上角的「开发者模式」。</p>
             <div class="address">
               <code id="address">chrome://extensions/</code>
               <button id="copy" type="button" data-enhance>复制地址</button>
             </div>
             <output id="copy-status" role="status"></output>
           </div></li>
-          <li><div><h3>加载扩展，回到文章</h3><p>点击「加载已解压的扩展程序」，选择包含 <code>manifest.json</code> 的文件夹。刷新已打开的英文网页，点击 Glossa 图标，选择「翻译本页」。</p></div></li>
+          <li><div><h3>加载扩展，开始阅读</h3><p>点击「加载已解压的扩展程序」，选择包含 <code>manifest.json</code> 的文件夹。</p>
+            <p>打开英文文章，或刷新已打开的网页。按 <span class="keys"><kbd data-modifier>Alt</kbd> + <kbd>G</kbd></span> 显示中文，再按一次回到原文。也可以点击 <span translate="no">Glossa</span> 图标，选择「翻译本页」。</p>
+          </div></li>
         </ol>
       </section>
       <section class="faq frame" aria-labelledby="faq-title">
@@ -130,12 +140,21 @@
             <p>本地词典在浏览器内查词。选择在线翻译时，包含生词的句子和目标位置会发给你配置的服务，Jev 还会收到词典候选。这里的试读只展示预先写好的示例。</p>
           </details>
           <details>
+            <summary>一个词有好几个意思，怎么选？</summary>
+            <p>用本地词典时，点击右下角带三角标记的中文释义，可以查看其他释义，挑选适合这句话的意思。想让模型结合上下文选义，可以在设置里配置普通 AI 或「词典 + Jev」。</p>
+          </details>
+          <details>
             <summary>为什么有的词上方没有标注？</summary>
-            <p>Glossa 略过基础词表、已掌握的词和重复出现的单词。显示过释义的词会记入已掌握词汇，你可以在设置中移除它。离线模式也会略过词典未收录的词。</p>
+            <p><span translate="no">Glossa</span> 会跳过基础词表中的词和已掌握的词，同一屏里的重复词通常只标一次。看过释义的词会记为已掌握，你可以在设置里移除。加入 Anki 后，这个词在学习期内还会继续显示释义。</p>
+            <p>本地词典未收录的词会保留原样。</p>
           </details>
           <details>
             <summary>是否所有页面都能用？</summary>
             <p>适合有可选英文正文的网页。代码块、编辑框等区域会保留原样。浏览器内置页面不允许普通扩展注入，图片、视频和画布里的字也无法直接标注。</p>
+          </details>
+          <details>
+            <summary>快捷键没有反应怎么办？</summary>
+            <p>先点一下网页正文，离开输入框，再按默认快捷键 <span class="keys"><kbd>Alt</kbd> + <kbd>G</kbd></span>。在 Mac 上请用 <kbd>Option</kbd> 代替 <kbd>Alt</kbd>。如果和其他快捷键冲突，可以在 <span translate="no">Glossa</span> 设置里更换。</p>
           </details>
           <details>
             <summary>制卡需要什么？</summary>
@@ -145,18 +164,21 @@
       </section>
     </main>
     <footer class="site-footer frame">
-      <span>Glossa</span>
+      <span translate="no">Glossa</span>
       <a href="https://github.com/JiaJunDeng5930/glossa" rel="noreferrer" target="_blank">GitHub ↗</a>
-      <a href="#main">回到顶部 ↑</a>
+      <a href="#top">回到顶部 ↑</a>
     </footer>
 
-    <dialog id="card" aria-labelledby="card-title">
+    <dialog id="card" aria-labelledby="card-title" aria-describedby="front prompt" translate="no">
       <div class="card-top">
         <h2 id="card-title">Anki 卡片预览</h2>
         <form method="dialog"><button aria-label="关闭卡片">×</button></form>
       </div>
       <p id="front" lang="en" translate="no"></p>
-      <p id="answer" role="status" hidden></p>
+      <div class="recall" role="status">
+        <p id="prompt"><em id="target" lang="en"></em> 在这里是什么意思？</p>
+        <p id="answer" hidden></p>
+      </div>
       <button type="button" id="reveal" class="button-primary" aria-controls="answer" aria-expanded="false">显示答案</button>
       <p class="caption">仅供试读，不会写入你的 Anki。</p>
     </dialog>
