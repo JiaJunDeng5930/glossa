@@ -10,19 +10,27 @@ export interface GlossCacheKeyInput {
   settings: GlossaSettings;
 }
 
-export async function buildGlossCacheKey(input: GlossCacheKeyInput): Promise<string> {
-  const [sentenceHash, generationHash] = await Promise.all([
-    hashText(input.sentence),
-    hashText(glossGenerationIdentity(input.settings))
-  ]);
-  return [
-    "gloss",
-    input.targetLang,
-    generationHash,
-    sentenceHash,
-    input.targetText.toLocaleLowerCase("en-US"),
-    `${input.targetSpan[0]}-${input.targetSpan[1]}`
-  ].join(":");
+export function buildGlossCacheKey(input: GlossCacheKeyInput): Promise<string> {
+  return createGlossKeyBuilder(input.settings)(input);
+}
+
+// Tokens arrive grouped by sentence. Retain just the current sentence and
+// its digest, so long-lived sessions never accumulate text from the article.
+export function createGlossKeyBuilder(settings: GlossaSettings) {
+  let generationHash: Promise<string> | undefined;
+  let current: { sentence: string; hash: Promise<string> } | undefined;
+  return async (input: Omit<GlossCacheKeyInput, "settings">): Promise<string> => {
+    generationHash ??= hashText(glossGenerationIdentity(settings));
+    if (current?.sentence !== input.sentence) {
+      current = { sentence: input.sentence, hash: hashText(input.sentence) };
+    }
+    const [generation, sentence] = await Promise.all([generationHash, current.hash]);
+    return [
+      "gloss", input.targetLang, generation, sentence,
+      input.targetText.toLocaleLowerCase("en-US"),
+      `${input.targetSpan[0]}-${input.targetSpan[1]}`
+    ].join(":");
+  };
 }
 
 export interface CardCacheKeyInput {
