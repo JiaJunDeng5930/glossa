@@ -17,11 +17,12 @@ export interface GlossOverlay {
   readonly hasWords: boolean;
   applyTokenOutcome(token: ScannedToken | undefined, outcome: GlossTokenPayload, scanVersion: number): RenderSummary;
   applyStalePendingOutcome(outcome: GlossTokenPayload): RenderSummary;
+  chosenDefinition(token: ScannedToken): string | undefined;
   applyCardFeedback(input: CardFeedbackInput): RenderSummary;
   setSelectionMode(active: boolean): void;
   setAppearance(appearance: AppearanceSettings): void;
   markStalePendingAsError(tokenIds: Iterable<string>, message: string): void;
-  clear(): void;
+  clear(options?: { preserveChoices: boolean }): void;
   pruneDisconnected(): number;
   ownsMutation(mutation: MutationRecord): boolean;
   refreshKeys(): Set<string>;
@@ -47,6 +48,7 @@ interface RenderedOccurrence extends InlineWord {
   token: ScannedToken;
   gloss: GlossState;
   feedback: FeedbackState;
+  chosenDefinition?: string;
   successTimer?: ReturnType<typeof globalThis.setTimeout>;
 }
 
@@ -141,6 +143,17 @@ export function createGlossOverlay(
   const notices = createCardNotices(shadow);
   doc.documentElement.append(host);
   const rendered = new Map<string, RenderedOccurrence>();
+  // While annotations are off, keep just the reader's explicit choices.
+  // An occurrence ID alone can survive a framework edit to the sentence.
+  const pausedChoices = new Map<string, { context: string; definition: string }>();
+  function pausedChoice(token: ScannedToken): string | undefined {
+    const paused = pausedChoices.get(token.id);
+    if (!paused) return undefined;
+    if (paused.context === glossRefreshKey(token)) return paused.definition;
+    pausedChoices.delete(token.id);
+    return undefined;
+  }
+
   let expandedGloss: { record: RenderedOccurrence; popover: OpenGloss } | undefined;
   const pendingExpansionChecks = new Set<RenderedOccurrence>();
   let expansionCheckFrame: number | undefined;
@@ -153,12 +166,12 @@ export function createGlossOverlay(
       pendingExpansionChecks.clear();
       // Keep layout reads out of synchronous rendering, which runs inside incremental page discovery.
       const viewportLimit = (doc.defaultView?.innerWidth ?? Infinity) * .4;
-      const layout = records.map(({ label, width, wrapper, gloss, feedback }) => {
+      const layout = records.map(({ label, width, wrapper, gloss, feedback, chosenDefinition }) => {
         if (gloss.status !== "ready" || feedback.status === "card-pending") return { expandable: false };
         const first = gloss.definitions?.[0];
         // Measure the unabridged pair independently of the visible version.
         // Otherwise hiding the second meaning would trigger an endless resize.
-        const pair = first && gloss.display.startsWith(first + "、");
+        const pair = !chosenDefinition && first && gloss.display.startsWith(first + "、");
         const compact = pair && width.scrollWidth > Math.min(wrapper.clientWidth, viewportLimit);
         return {
           expandable: !!first || label.scrollWidth > label.clientWidth,
@@ -207,11 +220,20 @@ export function createGlossOverlay(
   function toggleExpandedGloss(record: RenderedOccurrence): void {
     const wasOpen = expandedGloss?.record === record;
     closeExpandedGloss();
-    if (wasOpen || record.gloss.status !== "ready" || record.label.getAttribute("role") !== "button") return;
+    if (wasOpen || record.gloss.status !== "ready" || record.feedback.status === "card-pending"
+      || record.label.getAttribute("role") !== "button") return;
     const popover = openGloss(shadow, record.label, {
       word: record.token.surface,
       display: record.gloss.display,
-      definitions: record.gloss.definitions
+      definitions: record.gloss.definitions,
+      chosenDefinition: record.chosenDefinition,
+      choose(definition) {
+        if (rendered.get(record.token.id) !== record || !registry.valid(record.token)) return;
+        // Keep the original ranking intact so the reader can undo the choice.
+        if (definition === undefined) delete record.chosenDefinition;
+        else record.chosenDefinition = definition;
+        commit(record, record.gloss, record.feedback);
+      }
     }, () => { expandedGloss = undefined; });
     expandedGloss = { record, popover };
   }
@@ -276,8 +298,17 @@ export function createGlossOverlay(
     return record;
   }
   function commit(record: RenderedOccurrence, gloss: GlossState, feedback: FeedbackState): RenderSummary {
-    if (expandedGloss?.record === record) closeExpandedGloss();
+    // Expiring card feedback must not dismiss a definition being read.
+    if (expandedGloss?.record === record && (record.gloss !== gloss || feedback.status === "card-pending")) closeExpandedGloss();
     record.gloss = gloss; record.feedback = feedback;
+    if (gloss.status === "ready") {
+      const choice = record.chosenDefinition ?? pausedChoice(record.token);
+      if (choice !== undefined) {
+        pausedChoices.delete(record.token.id);
+        if (gloss.definitions?.includes(choice)) record.chosenDefinition = choice;
+        else delete record.chosenDefinition;
+      }
+    }
     if (feedback.status === "none" && (gloss.status === "none" || gloss.status === "hidden")) {
       pendingExpansionChecks.delete(record);
       labelResizeObserver?.unobserve(record.label);
@@ -286,7 +317,7 @@ export function createGlossOverlay(
     }
     const kind = feedback.status !== "card-pending" && gloss.status === "ready" ? "gloss" : "feedback";
     const display = feedback.status === "card-pending" ? "..."
-      : gloss.status === "ready" ? `${feedback.status !== "none" ? `${feedbackFallback(feedback.status)} ` : ""}${gloss.display}`
+      : gloss.status === "ready" ? `${feedback.status !== "none" ? `${feedbackFallback(feedback.status)} ` : ""}${record.chosenDefinition ?? gloss.display}`
       : feedback.status !== "none" ? feedbackFallback(feedback.status)
       : gloss.status === "pending" ? "..." : "×";
     const message = feedback.status !== "none" && feedback.message ? feedback.message
@@ -337,6 +368,11 @@ export function createGlossOverlay(
       if (outcome.status === "pending") return { result: "preserved" };
       return commit(record, glossFor(outcome), record.feedback);
     },
+    chosenDefinition(token) {
+      const record = rendered.get(token.id);
+      if (!record?.chosenDefinition) return pausedChoice(token);
+      return record.gloss.status === "ready" && registry.valid(record.token) ? record.chosenDefinition : undefined;
+    },
     applyCardFeedback(input) {
       const existing = rendered.get(input.tokenId);
       notices.remove(input.tokenId);
@@ -377,7 +413,8 @@ export function createGlossOverlay(
     },
     setAppearance(next) { appearance = next; registry.mutate(() => { applyAppearance(host, next); for (const record of rendered.values()) { applyAppearance(record.wrapper, next); scheduleGlossExpansion(record); } }); },
     markStalePendingAsError(ids, message) { for (const id of ids) { const record = rendered.get(id); if (record?.gloss.status === "pending" && registry.valid(record.token)) commit(record, { status: "error", message }, record.feedback); } },
-    clear() {
+    clear(options) {
+      if (!options?.preserveChoices) pausedChoices.clear();
       duplicateCard.cancel();
       notices.clear();
       closeExpandedGloss();
@@ -386,6 +423,9 @@ export function createGlossOverlay(
       expansionCheckFrame = undefined;
       pendingExpansionChecks.clear();
       for (const [id, record] of rendered) {
+        if (options?.preserveChoices && record.chosenDefinition) {
+          pausedChoices.set(id, { context: glossRefreshKey(record.token), definition: record.chosenDefinition });
+        }
         globalThis.clearTimeout(record.successTimer);
         registry.unwrap(id);
       }

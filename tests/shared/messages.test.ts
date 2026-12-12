@@ -150,6 +150,18 @@ describe("extension message envelopes", () => {
     });
   });
 
+  it("accepts an optional dictionary choice only as a nonempty definition", () => {
+    const request = createContentMessage("word.clicked", {
+      pageUrl: "https://example.test", sentence: "The crane lifts a box.", chosenDefinition: "起重机",
+      token: { id: "t1", sentenceId: "s1", surface: "crane", lemma: "crane", startOffset: 4, endOffset: 9 }
+    });
+    expect(validateContentMessage(request)).toEqual(request);
+    for (const chosenDefinition of [null, 1, [], {}, "", "  "]) {
+      const malformed = { ...request, payload: { ...request.payload, chosenDefinition } };
+      expect(() => validateContentMessage(malformed)).toThrow("Malformed word.clicked payload");
+    }
+  });
+
   it("rejects malformed nested word-click token fields", () => {
     const message = createContentMessage("word.clicked", {
       pageUrl: "https://example.test",

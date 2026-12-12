@@ -114,6 +114,47 @@ describe("background message handler", () => {
     });
   });
 
+  it("separates a checked dictionary choice from automatic cards and preserves word-level history", async () => {
+    const { storage, cardCache, cardedWords } = createMemoryStorage({
+      ...DEFAULT_SETTINGS, translation: { mode: "dictionary", fallbackToLlm: false }
+    });
+    const lookup = vi.fn(async () => ({
+      kind: "found" as const,
+      senses: [{ id: "bird", definition: "鹤" }, { id: "machine", definition: "起重机" }]
+    }));
+    const ai = { ankiCard: vi.fn() };
+    const createNote = vi.fn<AnkiClient["createNote"]>(async () => 42);
+    const handler = createBackgroundMessageHandler({
+      storage, ai, anki: { createNote }, dictionary: { id: "test", version: "1", lookup }
+    });
+    const payload = {
+      pageUrl: "https://example.test", sentence: "The crane lifts a box.",
+      token: { id: "t1", sentenceId: "s1", surface: "crane", lemma: "crane", startOffset: 4, endOffset: 9 }
+    };
+    const click = (options: { chosenDefinition?: string; allowDuplicateCard?: boolean }) =>
+      handler(createContentMessage("word.clicked", { ...payload, ...options }));
+
+    expect(await click({})).toMatchObject({ type: "word.clicked.ok" });
+    expect(await click({ chosenDefinition: "起重机" })).toMatchObject({ type: "word.card.duplicate" });
+    expect(createNote).toHaveBeenCalledTimes(1);
+    expect(await click({ chosenDefinition: "起重机", allowDuplicateCard: true })).toMatchObject({ type: "word.clicked.ok" });
+    expect(await click({ allowDuplicateCard: true })).toMatchObject({ type: "word.clicked.ok" });
+    expect(createNote.mock.calls.map(([{ card }]) => card.back)).toEqual(["鹤；起重机", "起重机", "鹤；起重机"]);
+    expect(lookup).toHaveBeenCalledTimes(2);
+    expect(cardCache.size).toBe(1);
+    expect(cardedWords.size).toBe(1);
+
+    expect(await click({ chosenDefinition: "不存在", allowDuplicateCard: true })).toMatchObject({
+      type: "error", payload: { code: "dictionary-choice-unavailable", service: "dictionary" }
+    });
+    await storage.settings.set(DEFAULT_SETTINGS);
+    expect(await click({ chosenDefinition: "起重机", allowDuplicateCard: true })).toMatchObject({
+      type: "error", payload: { code: "dictionary-choice-unavailable", service: "dictionary" }
+    });
+    expect(ai.ankiCard).not.toHaveBeenCalled();
+    expect(createNote).toHaveBeenCalledTimes(3);
+  });
+
   it("starts the generated card note write without waiting for unrelated work", async () => {
     const { storage } = createMemoryStorage();
     await storage.settings.set(DEFAULT_SETTINGS);

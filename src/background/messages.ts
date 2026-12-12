@@ -14,7 +14,8 @@ import type { AnkiClient } from "../shared/services/ankiClient";
 import type {
   BackgroundResponseMessage,
   RuntimeToBackgroundMessage,
-  ContentToBackgroundMessage,
+  GlossaSettings,
+  UserWordClickPayload,
   WordCardDuplicatePayload,
   WordClickedOkPayload
 } from "../shared/types";
@@ -159,12 +160,18 @@ async function runSerializedWordClick<T>(lanes: Map<string, Promise<void>>, word
 }
 
 async function handleWordClicked(
-  payload: Extract<ContentToBackgroundMessage, { type: "word.clicked" }>["payload"],
+  payload: UserWordClickPayload,
   deps: BackgroundMessageHandlerDeps,
   now: number
 ): Promise<{ kind: "created"; payload: WordClickedOkPayload } | { kind: "duplicate"; payload: WordCardDuplicatePayload }> {
   // The hold-and-click gesture commits the card immediately; only an existing word-level card requires confirmation.
   const settings = await deps.storage.settings.get();
+  if (payload.chosenDefinition !== undefined && settings.translation.mode !== "dictionary") {
+    // A settings change must never turn an offline choice into an AI request.
+    throw createDiagnosticError("invalid-response", "Dictionary mode changed before card creation", {
+      code: "dictionary-choice-unavailable", service: "dictionary"
+    });
+  }
   const wordKey = vocabularyKey("en", payload.token.lemma);
   if (payload.allowDuplicateCard !== true && await deps.storage.cardedWords.get(wordKey)) {
     return {
@@ -177,21 +184,7 @@ async function handleWordClicked(
       }
     };
   }
-  const offline = settings.translation.mode === "dictionary";
-  const cardKey = await buildCardCacheKey({
-    lang: "en",
-    lemma: payload.token.lemma,
-    targetLang: GLOSS_TARGET_LANG,
-    promptVersion: offline
-      ? `${LOCAL_READING_VERSION}-${dictionaryIdentity.version}-${payload.token.startOffset}-${payload.token.endOffset}`
-      : await promptCacheVersion(settings, settings.prompts.ankiCard),
-    sentence: payload.sentence
-  });
-  const cachedCard = await deps.storage.cardCache.get(cardKey);
-  const card = cachedCard ?? (offline
-    ? await dictionaryCard(deps.dictionary ?? createDictionary(), payload.sentence, payload.token)
-    : await deps.ai.ankiCard({ settings, sentence: payload.sentence, token: payload.token }));
-  if (!cachedCard) await deps.storage.cardCache.put(cardKey, card);
+  const card = await prepareCard(payload, deps, settings);
   let noteId: number;
   try {
     noteId = await deps.anki.createNote({ settings, card });
@@ -215,6 +208,30 @@ async function handleWordClicked(
     createdAt: now, learningWindowDays: settings.learningWindowDays
   }));
   return { kind: "created", payload: { noteId } };
+}
+
+async function prepareCard(payload: UserWordClickPayload, deps: BackgroundMessageHandlerDeps, settings: GlossaSettings) {
+  if (payload.chosenDefinition !== undefined) {
+    // A manual choice belongs to this click. Revalidate it in the packaged
+    // dictionary without reading or replacing the automatic card cache.
+    return dictionaryCard(deps.dictionary ?? createDictionary(), payload.sentence, payload.token, payload.chosenDefinition);
+  }
+  const offline = settings.translation.mode === "dictionary";
+  const cardKey = await buildCardCacheKey({
+    lang: "en",
+    lemma: payload.token.lemma,
+    targetLang: GLOSS_TARGET_LANG,
+    promptVersion: offline
+      ? `${LOCAL_READING_VERSION}-${dictionaryIdentity.version}-${payload.token.startOffset}-${payload.token.endOffset}`
+      : await promptCacheVersion(settings, settings.prompts.ankiCard),
+    sentence: payload.sentence
+  });
+  const cachedCard = await deps.storage.cardCache.get(cardKey);
+  const card = cachedCard ?? (offline
+    ? await dictionaryCard(deps.dictionary ?? createDictionary(), payload.sentence, payload.token)
+    : await deps.ai.ankiCard({ settings, sentence: payload.sentence, token: payload.token }));
+  if (!cachedCard) await deps.storage.cardCache.put(cardKey, card);
+  return card;
 }
 
 async function persistAfterExternalCommit(operation: string, task: () => Promise<void>): Promise<void> {

@@ -103,10 +103,11 @@ export function dictionaryLabel(senses: readonly DictionarySense[], context?: Re
 export async function dictionaryCard(
   dictionary: Dictionary,
   sentence: string,
-  token: TokenCandidate
+  token: TokenCandidate,
+  chosenDefinition?: string
 ): Promise<AnkiCard> {
   const { startOffset: start, endOffset: end, surface } = token;
-  if (!surface || start < 0 || end > sentence.length || sentence.slice(start, end) !== surface) {
+  if (!surface || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end > sentence.length || sentence.slice(start, end) !== surface) {
     throw createDiagnosticError("invalid-response", "Word no longer matches the selected text", { service: "dictionary" });
   }
   const entry = await dictionary.lookup(token);
@@ -114,7 +115,15 @@ export async function dictionaryCard(
     throw createDiagnosticError("not-found", "Word absent from dictionary", { code: "dictionary-word-not-found", service: "dictionary" });
   }
   const front = escapeHtml(sentence.slice(0, start)) + "<b>" + escapeHtml(surface) + "</b>" + escapeHtml(sentence.slice(end));
-  const back = dictionaryDefinitions(entry.senses, { sentence, token }).slice(0, 5).map(escapeHtml).join("；");
+  const definitions = dictionaryDefinitions(entry.senses, { sentence, token });
+  if (chosenDefinition !== undefined && !definitions.includes(chosenDefinition)) {
+    throw createDiagnosticError("invalid-response", "Chosen definition is no longer in the dictionary", {
+      code: "dictionary-choice-unavailable", service: "dictionary"
+    });
+  }
+  const back = chosenDefinition === undefined
+    ? definitions.slice(0, 5).map(escapeHtml).join("；")
+    : escapeHtml(chosenDefinition);
   return { front, back };
 }
 
