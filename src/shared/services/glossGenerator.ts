@@ -85,7 +85,7 @@ export function createGlossGenerator(deps: {
         }
 
         if (offline) {
-          const value = { targetText: item.token.surface, ...dictionaryLabel(entry.senses) };
+          const value = { targetText: item.token.surface, ...dictionaryLabel(entry.senses, item) };
           input.signal?.throwIfAborted();
           onLocalValue?.(item.requestItemId, value);
           return { requestItemId: item.requestItemId, value };
