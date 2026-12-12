@@ -330,3 +330,24 @@ test("all reading lessons fit at 320 pixels and show the real inline style", asy
     if (i < 8) await page.locator(i === 7 ? "#skip-anki" : "#continue").click();
   }
 });
+
+test("the opening sample is visible and its switch stays put in narrow and short windows", async ({ page }) => {
+  await loadUiPage(page, "onboarding");
+  await installUiRuntime(page, { settings: { ...DEFAULT_SETTINGS, translation: { mode: "dictionary", fallbackToLlm: false } } });
+  await page.addScriptTag({ path: resolve("dist/onboarding.js"), type: "module" });
+  const demo = page.locator("#opening");
+  const toggle = page.locator("[data-sample=opening]");
+  await expect(page.locator("#quick-start")).toBeEnabled();
+  for (const [width, height] of [[320, 490], [320, 568], [390, 720], [680, 380], [960, 540], [1440, 900]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(demo).toBeInViewport({ ratio: 1 });
+    await expect(toggle).toBeInViewport({ ratio: 1 });
+    const before = (await toggle.boundingBox())!;
+    await toggle.click();
+    await expect(demo.locator("glossa-word")).toHaveCount(0);
+    const after = (await toggle.boundingBox())!;
+    expect(Math.abs(before.y - after.y)).toBeLessThanOrEqual(1);
+    await toggle.click();
+    await expect(demo.locator("glossa-label")).toHaveCount(4);
+  }
+});

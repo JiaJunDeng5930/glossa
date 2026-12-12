@@ -5,10 +5,15 @@ import { KNOWN_WORD_LISTS } from "../shared/knownWordLists";
 import type { GlossaSettings } from "../shared/types";
 
 function readingLesson(id: string, initiallyAnnotated: boolean) {
-  const sample = createReadingSample(document.getElementById(id)!);
+  const passage = document.getElementById(id)!;
+  const sample = createReadingSample(passage);
   const toggle = document.querySelector<HTMLButtonElement>(`[data-sample="${id}"]`)!;
   let annotated = initiallyAnnotated;
   function show(next: boolean): void {
+    // On a centered page, keep the switch under the pointer when hiding
+    // the annotations shortens the example.
+    if (!next && annotated) passage.style.minHeight = passage.offsetHeight + "px";
+    if (next) passage.style.removeProperty("min-height");
     annotated = next;
     sample.showAnnotations(next);
     toggle.textContent = next ? "显示原文" : "显示标注";
@@ -65,8 +70,8 @@ export function installLessons(form: HTMLFormElement) {
       for (const key of form.querySelectorAll("[data-card-key]")) key.textContent = settings.shortcutKey.split("+").join(" + ");
       const mode = settings.translation.mode;
       document.getElementById("reading-mode")!.textContent = mode === "dictionary"
-        ? "本地词典已就绪。无需登录或密钥，文章留在你的设备上。"
-        : "已沿用你的在线翻译设置。你也可以在逐步设置中选择离线词典。";
+        ? "本地词典已就绪，文章留在你的设备上。"
+        : "沿用你的在线翻译设置。也可以逐步设置，改用本地词典。";
       document.getElementById("summary-mode")!.textContent = mode === "dictionary" ? "本地词典" : mode === "llm" ? "普通 AI" : "词典 + Jev";
       document.getElementById("summary-list")!.textContent = KNOWN_WORD_LISTS.find(item => item.id === settings.knownWordList)!.label;
     }
