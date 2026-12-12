@@ -46,19 +46,21 @@ type TranslationControlHandler = RuntimeMessageListener;
 const translationControlOwner = createTranslationControlOwner();
 let bootFailureCleanup: (() => void) | undefined;
 
-async function readPageSettings(): Promise<GlossaSettings | undefined> {
-  // Opening an ordinary page should leave a suspended worker asleep. Use
-  // the message channel only if local reads aren't available to this frame.
-  if (globalThis.chrome?.storage?.local) {
+async function readPageSettings(changed: Promise<undefined>): Promise<GlossaSettings | undefined> {
+  // A saved edit is authoritative even if the earlier snapshot never returns.
+  // Only wake the worker when a direct read fails or stalls.
+  const local = globalThis.chrome?.storage?.local;
+  if (local) {
     try {
-      return await readChromeSettings();
+      return await Promise.race([readChromeSettings(750), changed]);
     } catch (error) {
       if (isExtensionContextInvalidated(error)) throw error;
     }
   }
   const request = createContentMessage("settings.get", {});
   try {
-    const response = await runtimeMessage(request);
+    const response = await Promise.race([runtimeMessage(request, local ? 3_000 : 5_000), changed]);
+    if (!response) return;
     if (response.type === "settings.response") return response.payload.settings;
     reportError("settings.get", response.type === "error" ? response.payload : new Error(`Unexpected settings response ${response.type}`), request.requestId);
   } catch (error) {
@@ -69,6 +71,7 @@ async function readPageSettings(): Promise<GlossaSettings | undefined> {
 
 async function boot(): Promise<void> {
   let changedDuringBoot: GlossaSettings | undefined;
+  let notifyChange: (() => void) | undefined;
   const storageChanges = (globalThis as typeof globalThis & { chrome?: typeof chrome }).chrome?.storage?.onChanged;
   let reconcileSettingsChange: ((nextSettings: GlossaSettings) => Promise<void>) | undefined;
   const onStoredSettingsChanged: Parameters<typeof chrome.storage.onChanged.addListener>[0] = (changes, areaName) => {
@@ -79,6 +82,7 @@ async function boot(): Promise<void> {
     const nextSettings = mergeStoredSettings(settingsChange.newValue);
     if (!reconcileSettingsChange) {
       changedDuringBoot = nextSettings;
+      notifyChange?.();
       return;
     }
     void reconcileSettingsChange(nextSettings).catch((error) => handleRuntimeError("settings.changed", error));
@@ -88,7 +92,16 @@ async function boot(): Promise<void> {
     translationControlOwner.close();
   };
   storageChanges?.addListener(onStoredSettingsChanged);
-  const initial = await readPageSettings();
+  let initial: GlossaSettings | undefined;
+  while (!changedDuringBoot) {
+    const changed = new Promise<undefined>(resolve => { notifyChange = () => resolve(undefined); });
+    initial = await readPageSettings(changed);
+    if (initial || changedDuringBoot || !globalThis.chrome?.storage?.local) break;
+    // Do not poll or start translating with guessed settings after both
+    // channels failed. A popup check or a saved edit can resume this page.
+    await Promise.race([changed, translationControlOwner.waitForRetry()]);
+  }
+  notifyChange = undefined;
   const latest = changedDuringBoot ?? initial;
   if (!latest) {
     bootFailureCleanup();
@@ -97,9 +110,14 @@ async function boot(): Promise<void> {
   }
   let settings: GlossaSettings = latest;
   let knownWords: Promise<Set<string>> | undefined;
+  let retryKnownWords = false;
   let learningWords: Promise<ReadonlyMap<string, number>> | undefined;
   const hiddenSentences = new Map<string, string>();
   function invalidateVocabulary(): void {
+    if (retryKnownWords) {
+      knownWords = undefined;
+      retryKnownWords = false;
+    }
     learningWords = undefined;
     hiddenSentences.clear();
   }
@@ -234,6 +252,32 @@ async function boot(): Promise<void> {
     return true;
   };
 
+  function readPreset(listId: GlossaSettings["knownWordList"]): Promise<Set<string>> {
+    if (knownWords) return knownWords;
+    const pending: Promise<Set<string>> = loadKnownWords(listId, async () => {
+      if (knownWords !== pending || stopped) return;
+      if (!translationEnabled || !frameVisible) {
+        knownWords = undefined;
+        return;
+      }
+      const request = createContentMessage("reading.wordList", { listId });
+      try {
+        const response = await sendRuntimeRequest(request, { timeoutMs: 2_500 });
+        if (response.type === "error") throw response.payload;
+        return response.payload.text;
+      } catch (error) {
+        if (knownWords !== pending || stopped) return;
+        // Retry a degraded list on the next activation or route, never on
+        // every mutation in a busy document.
+        if (translationEnabled && frameVisible) retryKnownWords = true;
+        else knownWords = undefined;
+        handleRuntimeError("reading.wordList", error, request.requestId);
+      }
+    });
+    knownWords = pending;
+    return pending;
+  }
+
   function prepareReading(): Promise<ReadonlyMap<string, number>> {
     if (learningWords) return learningWords;
     // Do not hold the page behind a busy database. A late snapshot can
@@ -279,7 +323,7 @@ async function boot(): Promise<void> {
     const scanPageUrl = location.href;
     const scanSettings = settings;
     const [scanKnownWords, learningUntil] = await Promise.all([
-      knownWords ??= loadKnownWords(scanSettings.knownWordList),
+      readPreset(scanSettings.knownWordList),
       prepareReading()
     ]);
     if (stopped || !translationEnabled || version !== scanVersion) return;
@@ -1050,11 +1094,13 @@ function isTranslationSetMessage(value: unknown): value is { type: "glossa.setTr
 type TranslationControlResponse = { ok: true; enabled: boolean } | { ok: false; message: string; error?: ErrorPayload };
 
 function createTranslationControlOwner(): {
+  waitForRetry(): Promise<void>;
   bind(handler: TranslationControlHandler): void;
   close(): void;
 } {
   const runtime = (globalThis as typeof globalThis & { chrome?: typeof chrome }).chrome?.runtime;
   let handler: TranslationControlHandler | undefined;
+  let retry: (() => void) | undefined;
   let closed = false;
   const onMessage: RuntimeMessageListener = (message, sender, sendResponse) => {
     if (!isTranslationControlMessage(message)) {
@@ -1064,6 +1110,15 @@ function createTranslationControlOwner(): {
       return handler(message, sender, sendResponse);
     }
     if (closed) {
+      return false;
+    }
+    if (retry) {
+      const error = { reason: "runtime", service: "runtime", message: "Settings unavailable" } satisfies ErrorPayload;
+      sendResponse({ ok: false, message: error.message, error } satisfies TranslationControlResponse);
+      if (isTranslationStateMessage(message)) {
+        retry();
+        retry = undefined;
+      }
       return false;
     }
     if (isTranslationStateMessage(message)) {
@@ -1079,8 +1134,12 @@ function createTranslationControlOwner(): {
   };
   runtime?.onMessage?.addListener(onMessage);
   return {
+    waitForRetry() {
+      return new Promise(resolve => { retry = resolve; });
+    },
     bind(nextHandler) {
       if (!closed) {
+        retry = undefined;
         handler = nextHandler;
       }
     },
@@ -1089,6 +1148,7 @@ function createTranslationControlOwner(): {
         return;
       }
       closed = true;
+      retry = undefined;
       handler = undefined;
       runtime?.onMessage?.removeListener(onMessage);
     }

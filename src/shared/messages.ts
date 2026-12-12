@@ -1,4 +1,5 @@
 import { isErrorPayload } from "./errors";
+import { KNOWN_WORD_LIST_IDS, type KnownWordListId } from "./knownWordLists";
 import { validateSettings, validateSettingsPatch, type SettingsPatch } from "./settings";
 import type { ErrorPayload, GlossaSettings, GlossChunkAckPayload, GlossDonePayload, GlossItem, GlossPortInboundMessage, GlossPortOutboundMessage, GlossPortErrorPayload, GlossScanChunkPayload, GlossScanEndPayload, GlossScanStartPayload, GlossTokenPayload, MessageEnvelope, MessageSource, SentenceCandidate, TokenCandidate, UserWordClickPayload, VocabularyRecord, WordCardDuplicatePayload, WordClickedOkPayload } from "./types";
 export const MESSAGE_VERSION = 1;
@@ -15,6 +16,10 @@ const duplicate: Guard<WordCardDuplicatePayload> = (v): v is WordCardDuplicatePa
 const enabled: Guard<{enabled:boolean}> = (v): v is {enabled:boolean} => isPlainObject(v) && typeof v.enabled === "boolean";
 const readingPreparation: Guard<{ dictionary: boolean }> = (value): value is { dictionary: boolean } =>
   isPlainObject(value) && typeof value.dictionary === "boolean";
+const readingWordList: Guard<{ listId: KnownWordListId }> = (value): value is { listId: KnownWordListId } =>
+  isPlainObject(value) && Object.keys(value).length === 1 && KNOWN_WORD_LIST_IDS.some(id => id === value.listId);
+const wordListText: Guard<{ text: string }> = (value): value is { text: string } =>
+  isPlainObject(value) && typeof value.text === "string" && value.text.trim().length > 0;
 type ActiveWords = { words: Array<{ lemma: string; expiresAt: number }> };
 const activeWords: Guard<ActiveWords> = (value): value is ActiveWords =>
   isPlainObject(value) && Array.isArray(value.words) && value.words.every(word =>
@@ -24,6 +29,7 @@ const frontend = ["content-script", "options", "onboarding", "popup"] as const;
 export const RpcContract = {
   "settings.get": { sources: frontend, payload: isEmptyPayload, responses: { "settings.response": settingsResponse } },
   "settings.patch": { sources: ["options", "onboarding", "popup"], payload: settingsPatch, responses: { "settings.response": settingsResponse } },
+  "reading.wordList": { sources: ["content-script"], payload: readingWordList, responses: { "reading.wordList.result": wordListText } },
   "reading.prepare": { sources: ["content-script"], payload: readingPreparation, responses: { "reading.prepared": activeWords } },
   "known.words.count": { sources: ["options"], payload: isEmptyPayload, responses: { "known.words.count.result": knownCount } },
   "known.words.list": { sources: ["options"], payload: isEmptyPayload, responses: { "known.words.list.result": knownRecords } },

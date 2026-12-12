@@ -6,6 +6,7 @@ import { createDiagnosticError, diagnosticPayloadFrom } from "../shared/errors";
 import { trace } from "../shared/diagnostics";
 import { createBackgroundResponse } from "../shared/messages";
 import { vocabularyKey } from "../core/state";
+import { fetchKnownWordList } from "../core/lexicon";
 import { createSettingsService } from "./settingsService";
 import { createVocabularyService } from "./vocabularyService";
 import type { ExtensionStorage } from "../storage/db";
@@ -53,6 +54,10 @@ export function createBackgroundMessageHandler(deps: BackgroundMessageHandlerDep
       }
       if (message.type === "settings.patch") {
         return createBackgroundResponse(message, "settings.response", { settings: await settingsService.patch(message.payload.patch) });
+      }
+      if (message.type === "reading.wordList") {
+        const text = await fetchKnownWordList(message.payload.listId);
+        return createBackgroundResponse(message, "reading.wordList.result", { text });
       }
       if (message.type === "reading.prepare") {
         // Fetch the shared index alongside vocabulary and page discovery.
