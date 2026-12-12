@@ -1,3 +1,5 @@
+import { isDarkSurface } from "./pageTheme";
+
 interface GlossDetails {
   word: string;
   display: string;
@@ -13,7 +15,7 @@ export const popoverStyle = `
     position: fixed;
     box-sizing: border-box;
     width: max-content;
-    max-width: min(22rem, calc(100vw - 24px));
+    max-width: min(360px, calc(100vw - 24px));
     max-height: min(420px, calc(100vh - 24px));
     overflow: auto;
     overscroll-behavior: contain;
@@ -27,6 +29,8 @@ export const popoverStyle = `
     overflow-wrap: anywhere;
     pointer-events: auto;
     text-align: left;
+    direction: ltr;
+    color-scheme: light;
   }
   .definition ol {
     display: grid;
@@ -61,13 +65,13 @@ export const popoverStyle = `
   }
   .definition button:hover { background: #efe9dc; }
   .definition button:focus-visible { outline: 2px solid #aa5d32; outline-offset: 1px; }
-  @media (prefers-color-scheme: dark) {
-    .definition { background: #28261f; border-color: #6a675c; color: #faf5e7; }
-    .definition li::marker { color: #e8a580; }
-    .definition header { border-color: #565246; }
-    .definition button { color: #e2dcc9; }
-    .definition button:hover { background: #433f36; }
-  }
+  .definition.dark { color-scheme: dark; background: #282923; border-color: #6a675c; color: #faf5e7; }
+  .definition.dark li::marker { color: #e8a580; }
+  .definition.dark header { border-color: #565246; }
+  .definition.dark button { color: #e2dcc9; }
+  .definition.dark button:hover { background: #433f36; }
+  .definition.dark button:focus-visible { outline-color: #e7b26a; }
+  .definition.narrow { border-radius: 10px; }
 `;
 
 /** Keep the definition adjacent to its own word, even inside a scrolling article. */
@@ -77,6 +81,7 @@ export function openGloss(shadow: ShadowRoot, anchor: HTMLElement, details: Glos
   const events = new AbortController();
   const panel = doc.createElement("section");
   panel.className = "definition";
+  panel.classList.toggle("dark", isDarkSurface(anchor.parentElement ?? anchor));
   panel.dataset.glossaExpandedGloss = "1";
   panel.setAttribute("role", "dialog");
   panel.setAttribute("aria-label", `${details.word}：完整释义`);
@@ -120,18 +125,34 @@ export function openGloss(shadow: ShadowRoot, anchor: HTMLElement, details: Glos
   function position(): void {
     frame = undefined;
     const rect = anchor.getBoundingClientRect();
-    const width = view.innerWidth;
-    const height = view.innerHeight;
-    if (!anchor.isConnected || rect.bottom <= 0 || rect.top >= height || rect.left >= width || rect.right <= 0) {
+    const viewport = view.visualViewport;
+    const width = viewport?.width ?? view.innerWidth;
+    const height = viewport?.height ?? view.innerHeight;
+    const x = viewport?.offsetLeft ?? 0;
+    const y = viewport?.offsetTop ?? 0;
+    if (!anchor.isConnected || rect.bottom <= y || rect.top >= y + height || rect.left >= x + width || rect.right <= x) {
       close();
       return;
     }
-    const { width: w, height: h } = panel.getBoundingClientRect();
-    const left = Math.min(width - w - 12, Math.max(12, (rect.left + rect.right - w) / 2));
+    const narrow = width <= 520;
     const below = anchor.parentElement!.getBoundingClientRect().bottom + 8;
-    const y = rect.top >= h + 20 ? rect.top - h - 8 : below;
-    panel.style.left = `${Math.max(12, left)}px`;
-    panel.style.top = `${Math.max(12, Math.min(height - h - 12, y))}px`;
+    const roomAbove = rect.top - y - 20;
+    const roomBelow = y + height - below - 12;
+    const maxWidth = Math.max(0, width - 24);
+    const available = Math.max(100, roomAbove, roomBelow);
+    panel.classList.toggle("narrow", narrow);
+    panel.style.width = narrow ? maxWidth + "px" : "max-content";
+    panel.style.maxWidth = Math.min(narrow ? maxWidth : 360, maxWidth) + "px";
+    panel.style.maxHeight = Math.max(0, Math.min(420, height - 24, available)) + "px";
+    const { width: w, height: h } = panel.getBoundingClientRect();
+    const left = Math.max(x + 12, Math.min(x + width - w - 12, (rect.left + rect.right - w) / 2));
+    // Across a phone-sized column a popover covers entire lines. Keep the
+    // current sentence in sight by docking to the more distant edge.
+    const top = narrow
+      ? roomBelow >= roomAbove ? y + height - h - 12 : y + 12
+      : roomAbove >= h || roomAbove > roomBelow ? rect.top - h - 8 : below;
+    panel.style.left = left + "px";
+    panel.style.top = Math.max(y + 12, Math.min(y + height - h - 12, top)) + "px";
   }
   function reposition(): void {
     if (frame === undefined) frame = view.requestAnimationFrame(position);
@@ -154,6 +175,8 @@ export function openGloss(shadow: ShadowRoot, anchor: HTMLElement, details: Glos
     root.addEventListener("scroll", reposition, { ...options, passive: true });
   }
   view.addEventListener("resize", reposition, options);
+  view.visualViewport?.addEventListener("resize", reposition, options);
+  view.visualViewport?.addEventListener("scroll", reposition, options);
   position();
   closeButton.focus({ preventScroll: true });
   return { close };

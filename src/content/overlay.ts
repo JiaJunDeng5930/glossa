@@ -134,12 +134,24 @@ export function createGlossOverlay(
       const records = [...pendingExpansionChecks].filter(item => rendered.get(item.token.id) === item && item.label.isConnected);
       pendingExpansionChecks.clear();
       // Keep layout reads out of synchronous rendering, which runs inside incremental page discovery.
-      // The disclosure arrow takes 14 extra pixels. Account for it without
-      // removing a focused control or invalidating layout before every read.
-      const clipped = records.map(({ label, gloss, feedback }) =>
-        gloss.status === "ready" && feedback.status !== "card-pending"
-        && (Boolean(gloss.definitions?.length) || label.scrollWidth > label.clientWidth + (label.hasAttribute("role") ? 14 : 0)));
-      records.forEach((item, index) => applyGlossExpansion(item, clipped[index]!));
+      const viewportLimit = (doc.defaultView?.innerWidth ?? Infinity) * .4;
+      const layout = records.map(({ label, width, wrapper, gloss, feedback }) => {
+        if (gloss.status !== "ready" || feedback.status === "card-pending") return { expandable: false };
+        const first = gloss.definitions?.[0];
+        // Measure the unabridged pair independently of the visible version.
+        // Otherwise hiding the second meaning would trigger an endless resize.
+        const pair = first && gloss.display.startsWith(first + "、");
+        const compact = pair && width.scrollWidth > Math.min(wrapper.clientWidth, viewportLimit);
+        return {
+          expandable: !!first || label.scrollWidth > label.clientWidth,
+          visual: compact ? width.dataset.glossaVisual!.slice(0, -gloss.display.length) + first : width.dataset.glossaVisual
+        };
+      });
+      records.forEach((record, index) => {
+        const { expandable, visual } = layout[index]!;
+        if (visual && record.label.dataset.glossaVisual !== visual) record.label.dataset.glossaVisual = visual;
+        applyGlossExpansion(record, expandable);
+      });
     });
   }
   function applyGlossExpansion(record: RenderedOccurrence, truncated: boolean): void {
@@ -161,7 +173,8 @@ export function createGlossOverlay(
   }
   const labelResizeObserver = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(entries => {
     for (const entry of entries) {
-      const record = rendered.get((entry.target as HTMLElement).dataset.glossaTokenLabel ?? "");
+      const target = (entry.target as HTMLElement).dataset;
+      const record = rendered.get(target.glossaTokenLabel ?? target.glossaToken ?? "");
       if (record) scheduleGlossExpansion(record);
     }
   });
@@ -194,6 +207,7 @@ export function createGlossOverlay(
       if (expandedGloss?.record === record) closeExpandedGloss();
       pendingExpansionChecks.delete(record);
       labelResizeObserver?.unobserve(record.label);
+      labelResizeObserver?.unobserve(record.wrapper);
       globalThis.clearTimeout(record.successTimer);
       rendered.delete(id);
       registry.unwrap(id);
@@ -239,13 +253,16 @@ export function createGlossOverlay(
     });
     rendered.set(token.id, record);
     labelResizeObserver?.observe(label);
+    labelResizeObserver?.observe(wrapper);
     return record;
   }
   function commit(record: RenderedOccurrence, gloss: GlossState, feedback: FeedbackState): RenderSummary {
     if (expandedGloss?.record === record) closeExpandedGloss();
     record.gloss = gloss; record.feedback = feedback;
     if (feedback.status === "none" && (gloss.status === "none" || gloss.status === "hidden")) {
-      pendingExpansionChecks.delete(record); labelResizeObserver?.unobserve(record.label);
+      pendingExpansionChecks.delete(record);
+      labelResizeObserver?.unobserve(record.label);
+      labelResizeObserver?.unobserve(record.wrapper);
       registry.unwrap(record.token.id); rendered.delete(record.token.id); return { result: "hidden" };
     }
     const kind = feedback.status !== "card-pending" && gloss.status === "ready" ? "gloss" : "feedback";

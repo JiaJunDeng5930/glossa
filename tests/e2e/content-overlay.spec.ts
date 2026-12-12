@@ -2831,7 +2831,11 @@ for (const viewportWidth of [1440, 390, 320]) {
     const archive = page.locator('[data-glossa-token][data-glossa-surface="archive"]');
     const label = archive.locator('[data-glossa-token-label]');
     await expect(label).toHaveAttribute('role', 'button');
-    await expect(page.locator('[data-glossa-token-label][role=button]')).toHaveCount(1);
+    // The same definition may fit one font and wrap another. Only clipped
+    // labels have a disclosure in this fixture, which has no alternate senses.
+    await expect.poll(() => page.locator('[data-glossa-token-label]').evaluateAll(labels =>
+      labels.filter(label => (label.scrollWidth > label.clientWidth) !== (label.getAttribute('role') === 'button')).length
+    )).toBe(0);
     await expect(page.locator('[data-glossa-surface=Obscure] [data-glossa-token-label]')).not.toHaveAttribute('tabindex');
     expect(await page.locator('#target').textContent()).toBe(source);
     expect(await archive.locator('[data-glossa-token-surface]').evaluate(node => getComputedStyle(node).textDecorationLine)).toBe('underline');
@@ -2840,6 +2844,13 @@ for (const viewportWidth of [1440, 390, 320]) {
     await page.keyboard.press('Enter');
     const expanded = page.locator('[data-glossa-expanded-gloss]');
     await expect(expanded).toContainText('将重要历史记录与相关研究资料完整归档以便后续检索和长期保存');
+    if (viewportWidth === 390) await expect(expanded).toHaveCSS("color-scheme", "dark");
+    if (viewportWidth <= 390) {
+      const rect = await expanded.boundingBox();
+      const target = await archive.boundingBox();
+      expect(rect!.y).toBeGreaterThan(target!.y + target!.height);
+      expect(rect!.y + rect!.height).toBeLessThanOrEqual(900);
+    }
     await expect(label).toHaveAttribute('aria-expanded', 'true');
     await expect(label).toHaveCSS('opacity', '1');
     await page.screenshot({ path: testInfo.outputPath(`reading-long-${viewportWidth}.png`) });
@@ -2865,7 +2876,13 @@ for (const viewportWidth of [1440, 390, 320]) {
     if (viewportWidth === 1440) {
       const responsiveGloss = page.locator('[data-glossa-surface=resilience]');
       const responsiveLabel = responsiveGloss.locator('[data-glossa-token-label]');
-      await responsiveGloss.evaluate(node => (node as HTMLElement).style.setProperty('--glossa-font-size', '20px'));
+      await expect(responsiveLabel).toHaveAttribute('role', 'button');
+      await responsiveGloss.evaluate(node => {
+        // A wide source makes the viewport, rather than the source width,
+        // the limiting factor for this label.
+        (node as HTMLElement).style.fontSize = '52px';
+        (node as HTMLElement).style.setProperty('--glossa-font-size', '20px');
+      });
       await expect(responsiveLabel).not.toHaveAttribute('role');
       await page.setViewportSize({ width: 320, height: 900 });
       await expect(responsiveLabel).toHaveAttribute('role', 'button');
