@@ -11,6 +11,7 @@ export interface DictionarySense {
 export interface Dictionary {
   readonly id: string;
   readonly version: string;
+  prepare?(): Promise<void>;
   lookup(word: { surface: string; lemma: string }, signal?: AbortSignal): Promise<
     { kind: "found"; senses: readonly DictionarySense[] } | { kind: "missing" }
   >;
@@ -65,8 +66,11 @@ export class EcdictDictionary implements Dictionary {
     return senses.length > 0 ? { kind: "found", senses } : { kind: "missing" };
   }
 
-  private async find(name: string, word: string, signal?: AbortSignal): Promise<DictionaryEntry | undefined> {
-    signal?.throwIfAborted();
+  async prepare(): Promise<void> {
+    await this.table("common");
+  }
+
+  private table(name: string): Promise<DictionaryTable> {
     let pending = this.tables.get(name);
     if (!pending) {
       // Each subscriber can leave independently. Only the shared load owns
@@ -77,6 +81,12 @@ export class EcdictDictionary implements Dictionary {
       });
       this.tables.set(name, pending);
     }
+    return pending;
+  }
+
+  private async find(name: string, word: string, signal?: AbortSignal): Promise<DictionaryEntry | undefined> {
+    signal?.throwIfAborted();
+    const pending = this.table(name);
     const table = await abortable(pending, signal);
     signal?.throwIfAborted();
     const bytes = this.rareSizes.get(name);

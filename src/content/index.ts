@@ -84,9 +84,10 @@ async function boot(): Promise<void> {
     storageChanges.addListener(onStoredSettingsChanged);
   }
   let knownWords: Promise<Set<string>> | undefined;
+  let learningWords: Promise<ReadonlyMap<string, number>> | undefined;
   const viewport = typeof IntersectionObserver === "undefined" ? undefined
     : new ViewportText(document, () => scheduleScan("visibility"));
-  const overlay = createGlossOverlay(document, settings?.appearance);
+  const overlay = createGlossOverlay(document, settings?.appearance, () => scheduleScan("card-created"));
   let scanVersion = 0;
   let scanTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
   let lastHref = location.href;
@@ -106,7 +107,11 @@ async function boot(): Promise<void> {
   const pendingGenerationRefreshKeys = new Set<string>();
   const cardOperations = createCardOperations({
     document, overlay,
-    request: (request) => runtimeMessage(request, wordClickTimeout),
+    async request(request) {
+      const response = await runtimeMessage(request, wordClickTimeout);
+      if (response.type === "word.clicked.ok") learningWords = undefined;
+      return response;
+    },
     prompt: (input) => promptDuplicateCardCreation(document, input),
     cancelPrompt: () => cancelDuplicateCardPrompt(document),
     onError: (error) => handleRuntimeError("word.clicked", error),
@@ -190,6 +195,7 @@ async function boot(): Promise<void> {
       return false;
     }
     pageUrl = routeUrl;
+    learningWords = undefined;
     scanVersion += 1;
     closeAllGlossSessions();
     cardOperations.cancelAll();
@@ -206,6 +212,38 @@ async function boot(): Promise<void> {
     return true;
   };
 
+  function prepareReading(): Promise<ReadonlyMap<string, number>> {
+    if (learningWords) return learningWords;
+    // Do not hold the page behind a busy database. A late snapshot can
+    // reveal extra words, but only on the route that requested it.
+    const pending = new Promise<ReadonlyMap<string, number>>(resolve => {
+      let delayed = false;
+      const timer = globalThis.setTimeout(() => {
+        delayed = true;
+        resolve(new Map());
+      }, 100);
+      void sendRuntimeRequest(createContentMessage("reading.prepare", {
+        dictionary: settings.translation.mode !== "llm"
+      })).then(response => {
+        if (response.type === "error") throw response.payload;
+        const words = new Map(response.payload.words.map(word => [word.lemma, word.expiresAt]));
+        resolve(words);
+        if (delayed && learningWords === pending) {
+          learningWords = Promise.resolve(words);
+          if (words.size) scheduleScan("learning-words");
+        }
+      }).catch(error => {
+        if (learningWords === pending) {
+          learningWords = undefined;
+          handleRuntimeError("reading.prepare", error);
+        }
+        resolve(new Map());
+      }).finally(() => globalThis.clearTimeout(timer));
+    });
+    learningWords = pending;
+    return pending;
+  }
+
   const scanAndRender = async (reason: string, options: { manualActivation?: boolean } = {}) => {
     if (stopped) {
       return;
@@ -217,7 +255,10 @@ async function boot(): Promise<void> {
     const version = ++scanVersion;
     const scanPageUrl = location.href;
     const scanSettings = settings;
-    const scanKnownWords = await (knownWords ??= loadKnownWords(scanSettings.knownWordList));
+    const [scanKnownWords, learningUntil] = await Promise.all([
+      knownWords ??= loadKnownWords(scanSettings.knownWordList),
+      prepareReading()
+    ]);
     if (stopped || !translationEnabled || version !== scanVersion) return;
     const scanConfigHash = glossScanConfigHash(scanSettings);
     const tokenMap = new Map<string, ScannedToken>();
@@ -228,6 +269,7 @@ async function boot(): Promise<void> {
 
     const stats = await scanDocumentTextInChunks(document, scanKnownWords, {
           viewport,
+          learningUntil,
           scanVersion: version,
           requireRenderableRange: true,
           requireViewportRange: true,
@@ -592,6 +634,7 @@ async function boot(): Promise<void> {
       return;
     }
     translationEnabled = false;
+    learningWords = undefined;
     cardOperations.cancelAll();
     if (scanTimer) {
       globalThis.clearTimeout(scanTimer);
@@ -672,6 +715,7 @@ async function boot(): Promise<void> {
     closeAllGlossSessions();
     overlay.clear();
     if (knownWordListChanged) knownWords = undefined;
+    learningWords = undefined;
     if (translationEnabled) {
       const reason = knownWordListChanged ? "settings-known-word-list" : "settings-gloss-generation";
       await scanAndRender(reason);
@@ -757,8 +801,15 @@ async function boot(): Promise<void> {
     occurrencesFor(document).invalidate();
     scheduleScan("resize");
   }, { passive: true });
+  const refreshLearningWords = () => {
+    learningWords = undefined;
+    scheduleScan("restore");
+  };
+  addLifecycleEventListener(document, "visibilitychange", () => {
+    if (document.visibilityState === "visible") refreshLearningWords();
+  });
   addLifecycleEventListener(window, "pageshow", event => {
-    if ((event as PageTransitionEvent).persisted) scheduleScan("restore");
+    if ((event as PageTransitionEvent).persisted) refreshLearningWords();
   });
   const onNavigation = () => { if (synchronizeRouteState()) scheduleScan("navigation"); };
   addLifecycleEventListener(window, "popstate", onNavigation);

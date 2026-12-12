@@ -53,6 +53,14 @@ export function createBackgroundMessageHandler(deps: BackgroundMessageHandlerDep
       if (message.type === "settings.patch") {
         return createBackgroundResponse(message, "settings.response", { settings: await settingsService.patch(message.payload.patch) });
       }
+      if (message.type === "reading.prepare") {
+        // Fetch the shared index alongside vocabulary and page discovery.
+        // A failed preload is evicted and retried at the first real lookup.
+        if (message.payload.dictionary) void deps.dictionary?.prepare?.().catch(error => {
+          trace({ component: "service-worker", operation: "dictionary.prepare", result: "error", error });
+        });
+        return createBackgroundResponse(message, "reading.prepared", { words: await vocabularyService.activeWords(now()) });
+      }
       if (message.type === "known.words.count") {
         return createBackgroundResponse(message, "known.words.count.result", { count: await vocabularyService.countKnown() });
       }
