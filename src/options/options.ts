@@ -31,7 +31,7 @@ import {
   setFormInput,
   setSelectOptions,
   setTestState,
-  writeAnkiSelects,
+  observeSavedSettings,
   writeSettingsForm
 } from "../shared/settingsForm";
 import { createSettingsDraft, type SettingsDraft } from "../shared/settingsDraft";
@@ -95,7 +95,7 @@ populateReasoningEffortSelect(reasoningSelect);
 populateKnownWordSelect(knownWordListSelect);
 const navigation = setupSectionNavigation();
 setSaveState("clean");
-installStorageListener();
+const savedSettings = observeSavedSettings(getSettings, acceptSavedSettings, () => setStatus("设置刷新失败，请重试", "error"));
 void loadSettings();
 retrySettingsButton.addEventListener("click", () => void loadSettings());
 form.addEventListener("submit", (event) => {
@@ -253,25 +253,23 @@ function canRunSettingsOperation(): boolean {
   return false;
 }
 
-function installStorageListener(): void {
-  chrome.storage?.onChanged?.addListener((changes, areaName) => {
-    if (areaName === "local" && "settings" in changes) void refreshSettingsFromWorker();
-  });
+function acceptSavedSettings(settings: GlossaSettings): void {
+  if (!draft) return;
+  const previous = draft.value;
+  draft.acceptExternal(settings);
+  renderSettings(previous);
+  if (!formValidationError && !draft.dirty && statusOutput.dataset.state === "dirty") setStatus("已保存", "success");
 }
 
-async function refreshSettingsFromWorker(): Promise<void> {
-  try {
-    const settings = await getSettings();
-    draft?.acceptExternal(settings);
-    if (!draft) return;
-    if (!formValidationError) writeSettingsForm(form, draft.value);
-    else writeAnkiSelects(form, draft.value);
-    applyProviderFields(form, draft.value.ai.provider);
-    updatePreview(draft.value);
-    updateControllers(draft.value);
-  } catch {
-    setStatus("设置刷新失败，请重试", "error");
-  }
+function renderSettings(previous: GlossaSettings): void {
+  if (!draft) return;
+  writeSettingsForm(form, draft.value, formValidationError ? previous : undefined);
+  if (capturingShortcutName !== "shortcutKey") shortcutCapture.textContent = readFormInput(form, "shortcutKey");
+  if (capturingShortcutName !== "translateShortcutKey") translateShortcutCapture.textContent = readFormInput(form, "translateShortcutKey");
+  if (formValidationError) setSaveState("error");
+  applyProviderFields(form, draft.value.ai.provider);
+  updatePreview(draft.value);
+  updateControllers(draft.value);
 }
 
 async function loadSettings(): Promise<void> {
@@ -299,6 +297,7 @@ async function loadSettings(): Promise<void> {
     form.inert = false;
     setSaveState("clean");
     setStatus("", "");
+    savedSettings.resume();
     void vocabulary.loadCount();
   } catch {
     settingsLoadState = "error";
@@ -471,20 +470,22 @@ function expectResponse<T extends RuntimeRequestType, R extends ResponseMessage<
 async function persistForm(): Promise<void> {
   if (!draft || draft.saving) return;
   if (!syncDraftFromForm(true) || formValidationError) return;
+  if (!draft.dirty) {
+    setSaveState("clean");
+    setStatus("已保存", "success");
+    return;
+  }
   setSaveState("saving");
   setStatus("正在保存…", "pending");
+  const previous = draft.value;
+  savedSettings.pause();
   try {
     await draft.save();
+    renderSettings(previous);
     if (formValidationError) {
       setSaveState("error");
       return;
     }
-    writeSettingsForm(form, draft.value);
-    shortcutCapture.textContent = draft.value.shortcutKey;
-    translateShortcutCapture.textContent = draft.value.translateShortcutKey;
-    applyProviderFields(form, draft.value.ai.provider);
-    updatePreview(draft.value);
-    updateControllers(draft.value);
     setSaveState(draft.dirty ? "dirty" : "clean");
     setStatus(draft.dirty ? "保存完成，仍有未保存的更改" : "已保存", draft.dirty ? "dirty" : "success");
   } catch {
@@ -495,6 +496,8 @@ async function persistForm(): Promise<void> {
       setSaveState("error");
       setStatus("设置保存失败，请重试", "error");
     }
+  } finally {
+    savedSettings.resume();
   }
 }
 
@@ -511,7 +514,11 @@ function setSaveState(state: SettingsSaveState): void {
   saveLabel.textContent = labels[state];
 }
 
+let previewKey: string | undefined;
 function updatePreview(settings: GlossaSettings): void {
+  const key = JSON.stringify([settings.appearance, previewDark.getAttribute("aria-pressed")]);
+  if (previewKey === key) return;
+  previewKey = key;
   glossPreview.setAppearance(settings.appearance);
   const { textColor, backgroundColor, backgroundOpacity } = settings.appearance;
   const page = previewDark.getAttribute("aria-pressed") === "true" ? "#212324" : "#fffdf8";

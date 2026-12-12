@@ -30,6 +30,15 @@ describe("settings form numeric constraints", () => {
     expect(Array.from(form.querySelectorAll("input")).every(input => input.step === "any" && input.checkValidity())).toBe(true);
   });
 
+  it("keeps an imported font and uppercase colors unchanged during unrelated edits", () => {
+    const form = createForm();
+    form.insertAdjacentHTML("beforeend", '<select name="glossFontFamily"></select><input type="color" name="glossBackgroundColor">');
+    const settings = normalizeSettings({ appearance: { fontFamily: "Custom font", backgroundColor: "#FAEDCA" } });
+    writeSettingsForm(form, settings);
+    expect(form.querySelector("select")!.value).toBe("Custom font");
+    expect(readSettingsForm(form, settings)).toEqual(settings);
+  });
+
   it("derives ranges and unit conversions from the same field rules", () => {
     const form = createForm();
     writeSettingsForm(form, normalizeSettings({}));

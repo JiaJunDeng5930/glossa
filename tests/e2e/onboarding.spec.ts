@@ -302,6 +302,9 @@ test("switching to local and skipping Anki discard unfinished service edits", as
   await page.locator("input[name=ankiRequestTimeoutSeconds]").fill("0");
   await page.locator("#skip-anki").click();
   await expect(page.locator("#finish-heading")).toBeFocused();
+  await page.locator("#back").click();
+  await expect(page.locator("[name=ankiEndpoint]")).toHaveValue(DEFAULT_SETTINGS.anki.endpoint);
+  await expect(page.locator("[name=ankiRequestTimeoutSeconds]")).toHaveValue(String(DEFAULT_SETTINGS.anki.requestTimeoutMs / 1000));
   const requests = await page.evaluate(() => (Reflect.get(window, "__glossaUiFixture") as { requests: { type: string; payload: unknown }[] }).requests);
   expect(requests.filter(request => request.type === "settings.patch").map(request => request.payload)).toEqual([
     { patch: { translation: { mode: "dictionary" } } }
@@ -350,4 +353,27 @@ test("the opening sample is visible and its switch stays put in narrow and short
     await toggle.click();
     await expect(demo.locator("glossa-label")).toHaveCount(4);
   }
+});
+
+test("an invalid appearance edit cannot overwrite another tab's unedited colors", async ({ page }) => {
+  await loadUiPage(page, "onboarding");
+  await installUiRuntime(page);
+  await page.addScriptTag({ path: resolve("dist/onboarding.js"), type: "module" });
+  for (let step = 0; step < 4; step++) await page.locator("#continue").click();
+  await page.locator("[name=glossFontSize]").fill("0");
+  await page.locator("[name=glossTextColor]").fill("#221133");
+  await page.evaluate(settings => {
+    const fixture = Reflect.get(window, "__glossaUiFixture") as { emitSettings(next: typeof settings): void };
+    fixture.emitSettings({ ...settings, appearance: { ...settings.appearance, backgroundColor: "#ffaadd" } });
+  }, DEFAULT_SETTINGS);
+  await expect(page.locator("[name=glossBackgroundColor]")).toHaveValue("#ffaadd");
+  await expect(page.locator("[name=glossFontSize]")).toHaveValue("0");
+  await expect(page.locator("[name=glossTextColor]")).toHaveValue("#221133");
+  await page.locator("[name=glossFontSize]").fill("16");
+  await page.locator("#continue").click();
+  await expect(page.locator("#ai-heading")).toBeFocused();
+  const requests = await page.evaluate(() => (Reflect.get(window, "__glossaUiFixture") as { requests: { type: string; payload: unknown }[] }).requests);
+  expect(requests.filter(request => request.type === "settings.patch").map(request => request.payload)).toEqual([
+    { patch: { appearance: { fontSize: 16, textColor: "#221133" } } }
+  ]);
 });

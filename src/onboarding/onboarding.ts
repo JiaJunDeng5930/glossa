@@ -19,7 +19,7 @@ import {
   readSettingsForm,
   setSelectOptions,
   setTestState,
-  writeAnkiSelects,
+  observeSavedSettings,
   writeSettingsForm
 } from "../shared/settingsForm";
 import { createSettingsDraft, type SettingsDraft } from "../shared/settingsDraft";
@@ -78,8 +78,8 @@ populateProviderSelect(providerSelect);
 populateReasoningEffortSelect(reasoningSelect);
 populateKnownWordSelect(knownWordListSelect);
 const validSteps = validateStepIdentities();
+const savedSettings = observeSavedSettings(getSettings, acceptSavedSettings, () => setStatus("设置刷新失败，请重试", "error"));
 if (validSteps) {
-  installStorageListener();
   startSettingsLoad();
 } else {
   setInitializationState("error", "首次设置页面无法加载，请重新打开", false);
@@ -163,6 +163,13 @@ async function continueOnboarding(skipAnki: boolean): Promise<void> {
     return;
   }
   if (step === "anki" && skipAnki) {
+    ankiController?.invalidate();
+    catalogController?.invalidate();
+    if (draft) {
+      draft.edit({ anki: draft.base.anki });
+      formValidationError = false;
+      renderSettings(draft.value);
+    }
     showStep(STEP_IDS.indexOf("finish"));
     return;
   }
@@ -185,7 +192,15 @@ async function continueOnboarding(skipAnki: boolean): Promise<void> {
     return;
   }
   const scope = stepScope(step);
-  if (scope.length > 0 && draft?.dirty) await draft.save(scope);
+  if (scope.length > 0 && draft?.dirty) {
+    savedSettings.pause();
+    try {
+      await draft.save(scope);
+      renderSettings(current);
+    } finally {
+      savedSettings.resume();
+    }
+  }
   showStep(currentStepIndex + 1);
 }
 
@@ -336,12 +351,6 @@ function canRunSettingsOperation(): boolean {
   return false;
 }
 
-function installStorageListener(): void {
-  chrome.storage?.onChanged?.addListener((changes, areaName) => {
-    if (areaName === "local" && "settings" in changes) void refreshSettingsFromWorker();
-  });
-}
-
 async function loadSettings(): Promise<void> {
   const settings = await getSettings();
   draft = createSettingsDraft({ initial: settings, persist: persistSettings });
@@ -355,21 +364,22 @@ async function loadSettings(): Promise<void> {
   createControllers(settings);
   form.inert = false;
   showStep(0);
+  savedSettings.resume();
 }
 
-async function refreshSettingsFromWorker(): Promise<void> {
-  try {
-    const settings = await getSettings();
-    draft?.acceptExternal(settings);
-    if (!draft) return;
-    if (!formValidationError) writeSettingsForm(form, draft.value);
-    else writeAnkiSelects(form, draft.value);
-    applyProviderFields(form, draft.value.ai.provider);
-    updatePreview(draft.value);
-    updateControllers(draft.value);
-  } catch {
-    setStatus("设置刷新失败，请重试", "error");
-  }
+function acceptSavedSettings(settings: GlossaSettings): void {
+  if (!draft) return;
+  const previous = draft.value;
+  draft.acceptExternal(settings);
+  renderSettings(previous);
+}
+
+function renderSettings(previous: GlossaSettings): void {
+  if (!draft) return;
+  writeSettingsForm(form, draft.value, formValidationError ? previous : undefined);
+  applyProviderFields(form, draft.value.ai.provider);
+  updatePreview(draft.value);
+  updateControllers(draft.value);
 }
 
 function createControllers(settings: GlossaSettings): void {

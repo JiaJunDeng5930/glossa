@@ -29,10 +29,14 @@ export function applySettingsFormConstraints(form: HTMLFormElement): void {
     const control = optionalFormControl(form, name);
     if (!(control instanceof HTMLInputElement)) continue;
     // Domain numbers allow fractions. Set step before writing a range value to prevent browser rounding.
-    control.step = "any";
-    control.min = String(rule.minimum / units);
-    if (Number.isFinite(rule.maximum)) control.max = String(rule.maximum / units);
-    else control.removeAttribute("max");
+    const min = String(rule.minimum / units);
+    const max = Number.isFinite(rule.maximum) ? String(rule.maximum / units) : "";
+    if (control.step !== "any") control.step = "any";
+    if (control.min !== min) control.min = min;
+    if (control.max !== max) {
+      if (max) control.max = max;
+      else control.removeAttribute("max");
+    }
     // HTML has no exclusive numeric minimum; validateSettings enforces it when reading the form.
   }
 }
@@ -78,6 +82,12 @@ export function readSettingsForm(
   const fontSize = hasControl(form, "glossFontSize")
     ? Number(readFormInput(form, "glossFontSize"))
     : base.appearance.fontSize;
+  // A color control always serializes lowercase, even when an imported
+  // preference used uppercase. Unchanged colors must not become edits.
+  const color = (name: string, current: string): string => {
+    const value = readOptionalInput(form, name);
+    return !value || value === current.toLowerCase() ? current : value;
+  };
   const values = {
     shortcutKey: readOptionalInput(form, "shortcutKey")?.trim() || base.shortcutKey,
     translateShortcutKey: readOptionalInput(form, "translateShortcutKey")?.trim() || base.translateShortcutKey,
@@ -92,10 +102,10 @@ export function readSettingsForm(
     promptVersion: base.promptVersion,
     modelVersion: readOptionalInput(form, "modelVersion")?.trim() || base.modelVersion,
     appearance: {
-      textColor: readOptionalInput(form, "glossTextColor") || base.appearance.textColor,
-      backgroundColor: readOptionalInput(form, "glossBackgroundColor") || base.appearance.backgroundColor,
-      cardSuccessBackgroundColor: readOptionalInput(form, "cardSuccessBackgroundColor") || base.appearance.cardSuccessBackgroundColor,
-      cardErrorBackgroundColor: readOptionalInput(form, "cardErrorBackgroundColor") || base.appearance.cardErrorBackgroundColor,
+      textColor: color("glossTextColor", base.appearance.textColor),
+      backgroundColor: color("glossBackgroundColor", base.appearance.backgroundColor),
+      cardSuccessBackgroundColor: color("cardSuccessBackgroundColor", base.appearance.cardSuccessBackgroundColor),
+      cardErrorBackgroundColor: color("cardErrorBackgroundColor", base.appearance.cardErrorBackgroundColor),
       backgroundOpacity: hasControl(form, "glossBackgroundOpacity")
         ? Number(readFormInput(form, "glossBackgroundOpacity"))
         : base.appearance.backgroundOpacity,
@@ -130,53 +140,69 @@ export function readSettingsForm(
     : values);
 }
 
-export function writeSettingsForm(form: HTMLFormElement, settings: GlossaSettings): void {
+function settingsValues(settings: GlossaSettings) {
+  return {
+    shortcutKey: settings.shortcutKey,
+    translateShortcutKey: settings.translateShortcutKey,
+    autoTranslateEnabled: settings.autoTranslateEnabled,
+    learningWindowDays: String(settings.learningWindowDays),
+    glossCacheTtlHours: String(msToHours(settings.glossCacheTtlMs)),
+    knownWordList: settings.knownWordList,
+    ...appearanceValues(settings.appearance),
+    translationMode: settings.translation.mode,
+    fallbackToLlm: settings.translation.fallbackToLlm,
+    jevEndpoint: settings.jev.endpoint,
+    jevApiKey: settings.jev.apiKey ?? "",
+    jevModel: settings.jev.model,
+    jevRequestTimeoutSeconds: String(msToSeconds(settings.jev.requestTimeoutMs)),
+    provider: settings.ai.provider,
+    aiEndpoint: settings.ai.endpoint,
+    apiKey: settings.ai.apiKey ?? "",
+    reasoningEffort: settings.ai.reasoningEffort,
+    aiRequestTimeoutSeconds: String(msToSeconds(settings.ai.requestTimeoutMs)),
+    modelVersion: settings.modelVersion,
+    ankiEndpoint: settings.anki.endpoint,
+    ankiDeck: settings.anki.deck,
+    ankiModelName: settings.anki.modelName,
+    ankiRequestTimeoutSeconds: String(msToSeconds(settings.anki.requestTimeoutMs)),
+    duplicatePromptSeconds: String(msToSeconds(settings.anki.duplicatePromptMs)),
+    glossPrompt: settings.prompts.gloss,
+    ankiPrompt: settings.prompts.ankiCard
+  };
+}
+
+function appearanceValues(appearance: AppearanceSettings) {
+  return {
+    glossTextColor: appearance.textColor.toLowerCase(),
+    glossBackgroundColor: appearance.backgroundColor.toLowerCase(),
+    cardSuccessBackgroundColor: appearance.cardSuccessBackgroundColor.toLowerCase(),
+    cardErrorBackgroundColor: appearance.cardErrorBackgroundColor.toLowerCase(),
+    glossBackgroundOpacity: String(appearance.backgroundOpacity),
+    glossFontFamily: appearance.fontFamily,
+    glossFontSize: String(appearance.fontSize)
+  };
+}
+
+/** During validation the draft is the last valid snapshot. Preserve each
+ * unfinished control, but rebase untouched fields so a later correction
+ * cannot turn an update from a different tab into a local edit. */
+export function writeSettingsForm(form: HTMLFormElement, settings: GlossaSettings, lastValid?: GlossaSettings): void {
   applySettingsFormConstraints(form);
-  setFormInput(form, "shortcutKey", settings.shortcutKey);
-  setFormInput(form, "translateShortcutKey", settings.translateShortcutKey);
-  setFormChecked(form, "autoTranslateEnabled", settings.autoTranslateEnabled);
-  setFormInput(form, "learningWindowDays", String(settings.learningWindowDays));
-  setFormInput(form, "glossCacheTtlHours", String(msToHours(settings.glossCacheTtlMs)));
-  setFormInput(form, "knownWordList", settings.knownWordList);
-  writeAppearance(form, settings.appearance);
-  setFormInput(form, "translationMode", settings.translation.mode);
-  setFormChecked(form, "fallbackToLlm", settings.translation.fallbackToLlm);
-  setFormInput(form, "jevEndpoint", settings.jev.endpoint);
-  setFormInput(form, "jevApiKey", settings.jev.apiKey ?? "");
-  setFormInput(form, "jevModel", settings.jev.model);
-  setFormInput(form, "jevRequestTimeoutSeconds", String(msToSeconds(settings.jev.requestTimeoutMs)));
+  const prior: Record<string, string | boolean> | undefined = lastValid && settingsValues(lastValid);
+  for (const [name, value] of Object.entries(settingsValues(settings))) {
+    const control = optionalFormControl(form, name);
+    if (!control || control instanceof RadioNodeList) continue;
+    const checkbox = control instanceof HTMLInputElement && control.type === "checkbox";
+    if (prior && (checkbox ? control.checked : control.value) !== prior[name]) continue;
+    if (checkbox) setFormChecked(form, name, Boolean(value));
+    else if (name === "ankiDeck" || name === "ankiModelName" || name === "glossFontFamily") writeDynamicSelect(form, name, String(value));
+    else control.value = String(value);
+  }
   applyTranslationFields(form, settings);
-  setFormInput(form, "provider", settings.ai.provider);
-  setFormInput(form, "aiEndpoint", settings.ai.endpoint);
-  setFormInput(form, "apiKey", settings.ai.apiKey ?? "");
-  setFormInput(form, "reasoningEffort", settings.ai.reasoningEffort);
-  setFormInput(form, "aiRequestTimeoutSeconds", String(msToSeconds(settings.ai.requestTimeoutMs)));
-  setFormInput(form, "modelVersion", settings.modelVersion);
-  setFormInput(form, "ankiEndpoint", settings.anki.endpoint);
-  writeAnkiSelects(form, settings);
-  setFormInput(form, "ankiRequestTimeoutSeconds", String(msToSeconds(settings.anki.requestTimeoutMs)));
-  setFormInput(form, "duplicatePromptSeconds", String(msToSeconds(settings.anki.duplicatePromptMs)));
-  setFormInput(form, "glossPrompt", settings.prompts.gloss);
-  setFormInput(form, "ankiPrompt", settings.prompts.ankiCard);
 }
 
 export function writeAppearance(form: HTMLFormElement, appearance: AppearanceSettings): void {
-  setFormInput(form, "glossTextColor", appearance.textColor);
-  setFormInput(form, "glossBackgroundColor", appearance.backgroundColor);
-  setFormInput(form, "cardSuccessBackgroundColor", appearance.cardSuccessBackgroundColor);
-  setFormInput(form, "cardErrorBackgroundColor", appearance.cardErrorBackgroundColor);
-  setFormInput(form, "glossBackgroundOpacity", String(appearance.backgroundOpacity));
-  setFormInput(form, "glossFontFamily", appearance.fontFamily);
-  setFormInput(form, "glossFontSize", String(appearance.fontSize));
-}
-
-/**
- * Update the setting represented by each dynamic Anki select while retaining
- * any choices already loaded from the current catalog.
- */
-export function writeAnkiSelects(form: HTMLFormElement, settings: GlossaSettings): void {
-  writeDynamicSelect(form, "ankiDeck", settings.anki.deck);
-  writeDynamicSelect(form, "ankiModelName", settings.anki.modelName);
+  for (const [name, value] of Object.entries(appearanceValues(appearance))) setFormInput(form, name, value);
 }
 
 export function populateProviderSelect(select: HTMLSelectElement): void {
@@ -282,6 +308,8 @@ function readOptionalInput(form: HTMLFormElement, name: string): string | undefi
   return optionalFormControl(form, name)?.value;
 }
 
+// Keep catalog choices while displaying the saved value, even when the
+// corresponding deck, template or custom font is absent from this device.
 function writeDynamicSelect(form: HTMLFormElement, name: string, value: string): void {
   const control = optionalFormControl(form, name);
   if (!(control instanceof HTMLSelectElement)) return;
@@ -318,13 +346,49 @@ function hoursToMs(value: string): number { return Number(value) * 3600000; }
 
 export function applyTranslationFields(form: HTMLFormElement, settings: GlossaSettings): void {
   for (const element of form.querySelectorAll<HTMLElement>("[data-local-settings]")) {
-    element.hidden = settings.translation.mode !== "dictionary";
+    const hidden = settings.translation.mode !== "dictionary";
+    if (element.hidden !== hidden) element.hidden = hidden;
   }
   for (const element of form.querySelectorAll<HTMLElement>("[data-dictionary-settings]")) {
-    element.hidden = settings.translation.mode !== "dictionary-jev";
+    const hidden = settings.translation.mode !== "dictionary-jev";
+    if (element.hidden !== hidden) element.hidden = hidden;
   }
   for (const element of form.querySelectorAll<HTMLElement>("[data-onboarding-llm-settings]")) {
-    element.hidden = settings.translation.mode === "dictionary"
+    const hidden = settings.translation.mode === "dictionary"
       || (settings.translation.mode === "dictionary-jev" && !settings.translation.fallbackToLlm);
+    if (element.hidden !== hidden) element.hidden = hidden;
   }
+}
+
+// A storage notification can arrive during the initial read or the save
+// which caused it. Read the latest committed snapshot after that operation
+// and ignore earlier RPCs even if their callbacks are delivered last.
+export function observeSavedSettings(
+  read: () => Promise<GlossaSettings>,
+  accept: (settings: GlossaSettings) => void,
+  onError: () => void
+) {
+  let paused = true;
+  let pending = false;
+  let version = 0;
+  async function refresh(): Promise<void> {
+    pending = true;
+    if (paused) return;
+    const request = ++version;
+    try {
+      const settings = await read();
+      if (request === version) accept(settings);
+    } catch {
+      if (request === version) onError();
+    } finally {
+      if (request === version) pending = false;
+    }
+  }
+  chrome.storage?.onChanged?.addListener((changes, areaName) => {
+    if (areaName === "local" && "settings" in changes) void refresh();
+  });
+  return {
+    pause() { paused = true; version++; },
+    resume() { paused = false; if (pending) void refresh(); }
+  };
 }
