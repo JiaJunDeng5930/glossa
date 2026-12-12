@@ -264,3 +264,55 @@ test("the vocabulary index upgrades v3 without changing card history, the cache 
     await fixture.close();
   }
 });
+
+test("ordinary reading leaves the worker asleep until the user activates this page", async () => {
+  const fixture = await launchExtensionFixture({ targetWord: "lighthouse", sentence: "A lighthouse in the distance." });
+  const { context, extensionOrigin, http, worker } = fixture;
+  try {
+    // Finish first-run setup requests before simulating an idle browser.
+    const guideUrl = extensionOrigin + "/onboarding/onboarding.html";
+    await expect.poll(() => context.pages().some(tab => tab.url() === guideUrl)).toBe(true);
+    const guide = context.pages().find(tab => tab.url() === guideUrl)!;
+    await expect(guide.locator("#reading-mode")).not.toHaveText("");
+    await guide.close();
+    const control = await openExtensionOriginPage(context, extensionOrigin);
+    const session = await context.newCDPSession(control);
+    try {
+      const script = worker.url();
+      const statuses: string[] = [];
+      session.on("ServiceWorker.workerVersionUpdated", event => {
+        for (const version of event.versions) {
+          if (version.scriptURL === script) statuses.push(version.runningStatus);
+        }
+      });
+      const running = await waitForRunningServiceWorkerVersion(session, script);
+      await session.send("ServiceWorker.stopWorker", { versionId: running.versionId });
+      await expect.poll(() => statuses.at(-1)).toBe("stopped");
+      const watermark = statuses.length;
+      const page = await context.newPage();
+      await page.goto(http.pageUrl);
+      await expect(page.locator("#glossa-overlay")).toBeAttached();
+      await expect(page.locator("glossa-word")).toHaveCount(0);
+      await page.evaluate(() => {
+        const frame = document.createElement("iframe");
+        frame.id = "quiet";
+        frame.hidden = true;
+        frame.srcdoc = "<p>Another glacier is here.</p>";
+        document.body.append(frame);
+      });
+      await expect(page.frameLocator("#quiet").locator("#glossa-overlay")).toBeAttached();
+      expect(statuses.slice(watermark)).not.toContain("starting");
+      expect(statuses.at(-1)).toBe("stopped");
+      await page.keyboard.press("Alt+g");
+      await expect(page.locator("[data-glossa-surface=lighthouse]")).toHaveAttribute("data-glossa-display", "灯塔");
+      await expect.poll(() => statuses.at(-1)).toBe("running");
+      await page.locator("#quiet").evaluate(node => node.removeAttribute("hidden"));
+      await expect(page.frameLocator("#quiet").locator("[data-glossa-surface=glacier]")).toBeVisible();
+      expect(http.requests.glossRequests).toHaveLength(0);
+    } finally {
+      await session.detach();
+    }
+  } finally {
+    await fixture.close();
+  }
+});

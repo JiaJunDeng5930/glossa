@@ -3184,3 +3184,54 @@ test("keeps private addresses out of gloss requests and the selected card withou
   expect(JSON.stringify(result)).not.toMatch(/someone|private|account|secret|site\.test/);
   expect(await source.textContent()).toBe(text);
 });
+
+test("sleeping pages do no mutation work and honor a shortcut edited during a local settings read", async ({ page }) => {
+  await page.setContent('<main><p>The distant lighthouse shines.</p><i>0</i></main>');
+  await installChromeRuntime(page, { autoTranslateEnabled: false, translateShortcutKey: "Alt+g" });
+  await page.evaluate(() => {
+    const NativeObserver = window.MutationObserver;
+    let count = 0;
+    window.MutationObserver = class extends NativeObserver {
+      constructor(callback: MutationCallback) {
+        super((records, observer) => {
+          count += records.length;
+          callback(records, observer);
+        });
+      }
+    };
+    Reflect.set(window, "exercisePage", async () => {
+      const timer = document.querySelector("i")!;
+      count = 0;
+      for (let index = 0; index < 100; index++) {
+        timer.firstChild!.nodeValue = String(index);
+        timer.style.transform = "rotate(" + index + "deg)";
+        await Promise.resolve();
+      }
+      return count;
+    });
+    Reflect.set(chrome.storage, "local", {
+      get(_key: string, callback: (data: unknown) => void) {
+        const settings = Reflect.get(window, "__glossaRuntimeSettings");
+        Reflect.set(window, "finishReadingSettings", () => callback({ settings }));
+      }
+    });
+  });
+  await page.addScriptTag({ type: "module", path: resolve("dist/content.js") });
+  await page.waitForFunction(() => !!Reflect.get(window, "finishReadingSettings"));
+  await page.evaluate(() => {
+    const update = Reflect.get(window, "__glossaChangeSettings");
+    update({ ...Reflect.get(window, "__glossaRuntimeSettings"), translateShortcutKey: "Ctrl+Shift+G" });
+    Reflect.get(window, "finishReadingSettings")();
+  });
+  await expect(page.locator("#glossa-overlay")).toBeAttached();
+  const updateCounter = () => page.evaluate(() => Reflect.get(window, "exercisePage")() as Promise<number>);
+  expect(await updateCounter()).toBe(0);
+  await page.keyboard.press("Alt+g");
+  expect(await sentMessageTypes(page)).toEqual([]);
+  await page.keyboard.press("Control+Shift+g");
+  await expect.poll(() => sentMessageTypes(page)).toContain("gloss.scan.chunk");
+  expect(await updateCounter()).toBeGreaterThan(0);
+  await page.keyboard.press("Control+Shift+g");
+  await expect(page.locator("glossa-word")).toHaveCount(0);
+  expect(await updateCounter()).toBe(0);
+});
