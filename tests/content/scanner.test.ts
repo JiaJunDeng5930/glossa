@@ -4,6 +4,20 @@ import { describe, expect, it } from "vitest";
 import { scanDocumentTextInChunks, type ScanChunk, type ScanChunkOptions, type ScanStats } from "../../src/content/scanner";
 
 describe("content scanner", () => {
+  it("allows live learning words past length and preset filters without exposing protected text", async () => {
+    document.body.innerHTML = `
+      <p>We go to school, then go to a calm bank near NASA.</p>
+      <code>go to school and read the text</code>
+      <div contenteditable>We learn as we go.</div>
+    `;
+    const later = Date.now() + 60_000;
+    const result = await scanDocumentText(document, new Set("we go to school then a calm bank near nasa".split(" ")), {
+      learningUntil: new Map([["go", later], ["school", later], ["bank", Date.now()], ["nasa", later]])
+    });
+    expect(result.tokens.map(token => token.surface)).toEqual(["go", "school"]);
+    expect(result.tokens[0]).toMatchObject({ startOffset: 3, endOffset: 5 });
+  });
+
   it("extracts English word candidates with sentence context and skips inert text", async () => {
     document.body.innerHTML = `
       <main>

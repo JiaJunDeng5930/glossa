@@ -10,6 +10,31 @@ import { createContentMessage, createOptionsMessage } from "../../src/shared/mes
 import { DEFAULT_SETTINGS, GLOSS_TARGET_LANG } from "../../src/shared/types";
 
 describe("background message handler", () => {
+  it("returns live learning windows without waiting for a dictionary read", async () => {
+    const { storage } = createMemoryStorage();
+    for (const [word, expiresAt] of Object.entries({ go: 101, last: 100, done: 99, invalid: Infinity })) {
+      await storage.lexicon.put({
+        key: "en:" + word, lemma: word, surface: word, lang: "en", lastShownAt: 0,
+        state: "learning_active", expiresAt
+      });
+    }
+    await storage.lexicon.addKnown("home", 0);
+    const loading = deferred<void>();
+    const dictionary = { id: "demo", version: "1", prepare: vi.fn(() => loading.promise), lookup: vi.fn() };
+    const handler = createBackgroundMessageHandler({
+      storage, ai: { ankiCard: vi.fn() }, anki: { createNote: vi.fn() }, dictionary, now: () => 100
+    });
+    await handler(createContentMessage("reading.prepare", { dictionary: false }));
+    expect(dictionary.prepare).not.toHaveBeenCalled();
+    const request = createContentMessage("reading.prepare", { dictionary: true });
+    expect(await handler(request)).toMatchObject({
+      type: "reading.prepared", requestId: request.requestId, payload: { words: [{ lemma: "go", expiresAt: 101 }] }
+    });
+    expect(dictionary.prepare).toHaveBeenCalledTimes(1);
+    expect(dictionary.lookup).not.toHaveBeenCalled();
+    loading.resolve();
+  });
+
   it("relays a child frame's state sync through the top frame", async () => {
     // @verifies glossa.extension_contracts.frame_state_sync.relay
     const { storage } = createMemoryStorage();

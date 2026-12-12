@@ -13,11 +13,18 @@ const knownRecords: Guard<{records:VocabularyRecord[]}> = (v): v is {records:Voc
 const clickedOk: Guard<WordClickedOkPayload> = (v): v is WordClickedOkPayload => isPlainObject(v) && Number.isSafeInteger(v.noteId) && (v.noteId as number) > 0;
 const duplicate: Guard<WordCardDuplicatePayload> = (v): v is WordCardDuplicatePayload => isPlainObject(v) && typeof v.lang === "string" && typeof v.lemma === "string" && typeof v.surface === "string" && isFiniteNumber(v.promptMs);
 const enabled: Guard<{enabled:boolean}> = (v): v is {enabled:boolean} => isPlainObject(v) && typeof v.enabled === "boolean";
+const readingPreparation: Guard<{ dictionary: boolean }> = (value): value is { dictionary: boolean } =>
+  isPlainObject(value) && typeof value.dictionary === "boolean";
+type ActiveWords = { words: Array<{ lemma: string; expiresAt: number }> };
+const activeWords: Guard<ActiveWords> = (value): value is ActiveWords =>
+  isPlainObject(value) && Array.isArray(value.words) && value.words.every(word =>
+    isPlainObject(word) && typeof word.lemma === "string" && isFiniteNumber(word.expiresAt));
 const frontend = ["content-script", "options", "onboarding", "popup"] as const;
 // Runtime routes and TypeScript request/response relations derive from this same table.
 export const RpcContract = {
   "settings.get": { sources: frontend, payload: isEmptyPayload, responses: { "settings.response": settingsResponse } },
   "settings.patch": { sources: ["options", "onboarding", "popup"], payload: settingsPatch, responses: { "settings.response": settingsResponse } },
+  "reading.prepare": { sources: ["content-script"], payload: readingPreparation, responses: { "reading.prepared": activeWords } },
   "known.words.count": { sources: ["options"], payload: isEmptyPayload, responses: { "known.words.count.result": knownCount } },
   "known.words.list": { sources: ["options"], payload: isEmptyPayload, responses: { "known.words.list.result": knownRecords } },
   "known.words.add": { sources: ["options"], payload: lemmaPayload, responses: { "known.words.changed": isEmptyPayload } },

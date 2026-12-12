@@ -105,6 +105,49 @@ test("real unpacked extension translates a page and creates one Anki card", asyn
   }
 });
 
+test("a card for a short preset word restores the gloss on this page and on later visits", async () => {
+  const sentence = "We go to school in the morning.";
+  const fixture = await launchExtensionFixture({ targetWord: "go", sentence });
+  try {
+    const { context, extensionOrigin, http } = fixture;
+    const extensionPage = await openExtensionOriginPage(context, extensionOrigin);
+    await sendExtensionMessage(extensionPage, createOptionsMessage("settings.patch", { patch: {
+      autoTranslateEnabled: true, anki: { endpoint: http.ankiEndpoint }
+    } }));
+    const page = await context.newPage();
+    await page.goto(http.pageUrl);
+    await expect(page.locator("#glossa-overlay")).toBeAttached();
+    const word = page.locator('[data-glossa-surface="go"]');
+    await expect(word).toHaveCount(0);
+    const point = await page.locator("main").evaluate(main => {
+      const range = document.createRange();
+      range.setStart(main.firstChild!, 3);
+      range.setEnd(main.firstChild!, 5);
+      const box = range.getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    });
+    await page.keyboard.down("Alt");
+    try { await page.mouse.click(point.x, point.y); }
+    finally { await page.keyboard.up("Alt"); }
+    await expect(word).toHaveAttribute("data-glossa-feedback", "card-success");
+    await expect(word).toHaveAttribute("data-glossa-status", "ready");
+    await expect(word).toHaveAttribute("data-glossa-display", /去/);
+    await page.reload();
+    await expect(word).toHaveAttribute("data-glossa-status", "ready");
+    await expect(page.locator("main")).toHaveText(sentence);
+    await page.keyboard.press("Alt+g");
+    await expect(word).toHaveCount(0);
+    await page.keyboard.press("Alt+g");
+    await expect(word).toHaveAttribute("data-glossa-status", "ready");
+    expect(addNoteRequests(http.requests.ankiRequests)).toHaveLength(1);
+    expect(http.requests.glossRequests).toHaveLength(0);
+    const snapshot = await readExtensionDatabase(extensionPage);
+    expect(snapshot.lexicon.find(record => record.lemma === "go")).toMatchObject({ state: "learning_active" });
+  } finally {
+    await fixture.close();
+  }
+});
+
 function addNoteRequests(values: unknown[]): Array<Record<string, unknown>> {
   return values.filter((value): value is Record<string, unknown> => isRecord(value) && value.action === "addNote");
 }

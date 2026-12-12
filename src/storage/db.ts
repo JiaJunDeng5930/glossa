@@ -276,8 +276,7 @@ function createLexiconStore(): LexiconStore {
     async listByState(state) {
       const db = await openDatabase();
       const index = db.transaction("lexicon").objectStore("lexicon").index("state");
-      const values = await requestToPromise<VocabularyRecord[]>(index.getAll(state));
-      return values.sort((left, right) => left.lemma.localeCompare(right.lemma));
+      return requestToPromise<VocabularyRecord[]>(index.getAll(state));
     },
     put(record) {
       return store.put(record.key, record);

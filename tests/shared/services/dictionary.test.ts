@@ -77,6 +77,16 @@ describe("ECDICT dictionary", () => {
     expect(fetchImpl.mock.calls.map(([url]) => basename(String(url)))).toEqual(["common.bin"]);
   });
 
+  it("joins concurrent preloads and evicts failed preloads before a lookup", async () => {
+    const fetchImpl = assetFetch();
+    const client = dictionary(fetchImpl);
+    fetchImpl.mockImplementationOnce(async () => new Response("unavailable", { status: 503 }));
+    await expect(client.prepare()).rejects.toMatchObject({ payload: { status: 503 } });
+    const [, , ready] = await Promise.all([client.prepare(), client.prepare(), client.lookup(lookupWord("bank"))]);
+    expect(ready.kind).toBe("found");
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
   it("shares a rare word read and retries just that file after failure", async () => {
     const fetchImpl = assetFetch();
     const client = dictionary(fetchImpl);

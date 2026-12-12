@@ -135,7 +135,6 @@ function createLexiconStore(values: Map<string, VocabularyRecord>): LexiconStore
     async listByState(state: VocabularyState): Promise<VocabularyRecord[]> {
       return Array.from(values.values())
         .filter((record) => record.state === state)
-        .sort((left, right) => left.lemma.localeCompare(right.lemma))
         .map(clone);
     },
     async updateMany(transitions) {

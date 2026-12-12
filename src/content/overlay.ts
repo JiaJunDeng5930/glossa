@@ -42,9 +42,14 @@ interface RenderedOccurrence extends InlineWord {
   token: ScannedToken;
   gloss: GlossState;
   feedback: FeedbackState;
+  successTimer?: ReturnType<typeof globalThis.setTimeout>;
 }
 
-export function createGlossOverlay(doc: Document, appearance: AppearanceSettings = DEFAULT_SETTINGS.appearance): GlossOverlay {
+export function createGlossOverlay(
+  doc: Document,
+  appearance: AppearanceSettings = DEFAULT_SETTINGS.appearance,
+  onNewLearningWord?: () => void
+): GlossOverlay {
   const registry = occurrencesFor(doc);
   const host = doc.createElement("div");
   host.id = "glossa-overlay";
@@ -189,6 +194,7 @@ export function createGlossOverlay(doc: Document, appearance: AppearanceSettings
       if (expandedGloss?.record === record) closeExpandedGloss();
       pendingExpansionChecks.delete(record);
       labelResizeObserver?.unobserve(record.label);
+      globalThis.clearTimeout(record.successTimer);
       rendered.delete(id);
       registry.unwrap(id);
       count++;
@@ -295,6 +301,7 @@ export function createGlossOverlay(doc: Document, appearance: AppearanceSettings
     },
     applyCardFeedback(input) {
       const existing = rendered.get(input.tokenId);
+      globalThis.clearTimeout(existing?.successTimer);
       if (input.feedback === "card-cancelled") return existing ? commit(existing, existing.gloss, { status: "none" }) : { result: "skipped", reason: "missing-token" };
       const token = input.token ?? registry.token(input.tokenId);
       if (!token) return { result: "skipped", reason: "missing-token" };
@@ -303,6 +310,15 @@ export function createGlossOverlay(doc: Document, appearance: AppearanceSettings
       const record = existing ?? ensure(token);
       if (!record) return { result: "skipped", reason: "invisible-range" };
       const result = commit(record, record.gloss, { status: input.feedback, ...(input.message ? { message: input.message } : {}) });
+      if (input.feedback === "card-success") {
+        // Restore the gloss after feedback. A manual selection may not have
+        // had a gloss before this card made it part of the learning window.
+        record.successTimer = globalThis.setTimeout(() => {
+          if (rendered.get(input.tokenId) !== record || record.feedback.status !== "card-success") return;
+          const restored = commit(record, record.gloss, { status: "none" });
+          if (restored.result === "hidden") onNewLearningWord?.();
+        }, 1800);
+      }
       return !existing && result.result === "updated" ? { result: "rendered" } : result;
     },
     setSelectionMode(active) { registry.mutate(() => { if (active) host.dataset.glossaSelecting = "true"; else delete host.dataset.glossaSelecting; }); },
@@ -310,7 +326,14 @@ export function createGlossOverlay(doc: Document, appearance: AppearanceSettings
     markStalePendingAsError(ids, message) { for (const id of ids) { const record = rendered.get(id); if (record?.gloss.status === "pending" && registry.valid(record.token)) commit(record, { status: "error", message }, record.feedback); } },
     clear() { closeExpandedGloss(); labelResizeObserver?.disconnect();
       if (expansionCheckFrame !== undefined) doc.defaultView?.cancelAnimationFrame(expansionCheckFrame);
-      expansionCheckFrame = undefined; pendingExpansionChecks.clear(); for (const id of rendered.keys()) registry.unwrap(id); rendered.clear(); },
+      expansionCheckFrame = undefined;
+      pendingExpansionChecks.clear();
+      for (const [id, record] of rendered) {
+        globalThis.clearTimeout(record.successTimer);
+        registry.unwrap(id);
+      }
+      rendered.clear();
+    },
     pruneDisconnected: prune,
     ownsMutation(record) { return registry.ownsMutation(record); },
     refreshKeys() { return new Set(Array.from(rendered.values()).filter(record => record.gloss.status === "ready" && registry.valid(record.token)).map(record => glossRefreshKey(record.token))); }

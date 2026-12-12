@@ -52,6 +52,7 @@ export interface ScanChunkOptions extends ScanOptions {
   shouldContinue?: () => boolean;
   onShadowRoot?: (root: ShadowRoot) => void;
   viewport?: ViewportText | undefined;
+  learningUntil?: ReadonlyMap<string, number>;
 }
 
 export async function scanDocumentTextInChunks(
@@ -79,6 +80,7 @@ export async function scanDocumentTextInChunks(
   const scanVersion = options.scanVersion ?? 0;
   // Automatic glossing stays sparse by design: short shapes, acronyms, and repeated lemmas reduce page noise.
   const maxOccurrencesPerLemma = options.maxOccurrencesPerLemma ?? 1;
+  const scanTime = Date.now();
   const minWordLength = options.minWordLength ?? 3;
   const minContextChars = options.minContextChars ?? 12;
   const maxTokensPerChunk = options.maxTokensPerChunk ?? 64;
@@ -139,12 +141,13 @@ export async function scanDocumentTextInChunks(
       if (!shouldContinue()) return stats;
       if (nowMs() - sliceStarted >= 8) { await yieldToPage(); sliceStarted = nowMs(); }
       const surface = wordMatch[0];
-      if (!isEligibleSurface(surface, minWordLength)) {
+      const lemma = normalizeLemma(surface);
+      const learning = (options.learningUntil?.get(lemma) ?? 0) > scanTime;
+      if (!isEligibleSurface(surface, learning ? 1 : minWordLength)) {
         stats.rejectedByShape += 1;
         continue;
       }
-      const lemma = normalizeLemma(surface);
-      if (knownWords.has(lemma)) {
+      if (!learning && knownWords.has(lemma)) {
         stats.rejectedByKnownWord += 1;
         continue;
       }

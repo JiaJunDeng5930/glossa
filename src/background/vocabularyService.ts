@@ -9,8 +9,16 @@ export function createVocabularyService(storage: ExtensionStorage) {
     return lemma;
   };
   return {
+    async activeWords(now: number) {
+      const records = await storage.lexicon.listByState("learning_active");
+      return records.flatMap(({ lemma, expiresAt }) =>
+        expiresAt !== undefined && Number.isFinite(expiresAt) && expiresAt > now ? [{ lemma, expiresAt }] : []);
+    },
     countKnown: () => storage.lexicon.countByState("known"),
-    listKnown: () => storage.lexicon.listByState("known"),
+    async listKnown() {
+      const records = await storage.lexicon.listByState("known");
+      return records.sort((left, right) => left.lemma.localeCompare(right.lemma));
+    },
     addKnown: (lemma: string, now: number) => storage.lexicon.addKnown(lemmaFrom(lemma), now),
     removeKnown: (lemma: string) => storage.lexicon.removeKnown(lemmaFrom(lemma)),
     clearKnown: () => storage.lexicon.clearKnown()

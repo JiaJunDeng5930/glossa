@@ -226,6 +226,77 @@ test("content bundle applies saved appearance and shortcuts without changing the
   await expect(page.locator("[data-glossa-token]")).toHaveCount(0);
 });
 
+async function holdLearningWords(page: Page): Promise<void> {
+  await page.route("https://reading.test/**", route => route.fulfill({
+    contentType: "text/html", body: "<main><p>We go to school in the morning near a lighthouse.</p></main>"
+  }));
+  await page.goto("https://reading.test/one");
+  await installChromeRuntime(page, { autoTranslateEnabled: true, translateShortcutKey: "Alt+G" });
+  await page.evaluate(() => {
+    window.fetch = async () => new Response("we go to school in the morning near a");
+    const pending: Array<(lemma: string | null) => void> = [];
+    Reflect.set(window, "finishReading", (index: number, lemma: string | null) => pending[index]!(lemma));
+    Reflect.set(window, "__glossaOnSendMessage", (message: { type: string; requestId: string }) => {
+      if (message.type !== "reading.prepare") return;
+      return new Promise((resolve, reject) => pending.push(lemma => {
+        if (!lemma) return reject(new Error("Failed database read"));
+        resolve({
+          type: "reading.prepared", version: 1, requestId: message.requestId, source: "service-worker",
+          target: "content-script", createdAt: Date.now(), payload: { words: [{ lemma, expiresAt: Date.now() + 60_000 }] }
+        });
+      }));
+    });
+    Reflect.set(window, "__glossaOnScan", (message: { payload: { scanId: string; sentences: Array<{ tokens: Array<{ id: string; surface: string }> }> } }, emit: (response: unknown) => void) => {
+      const { scanId, sentences } = message.payload;
+      for (const token of sentences.flatMap(sentence => sentence.tokens)) {
+        emit(Reflect.get(window, "glossToken")(scanId, token.id, "ready", { tokenId: token.id, targetText: token.surface, display: "释义" }));
+      }
+      emit(Reflect.get(window, "glossDone")(scanId));
+    });
+  });
+  await page.addScriptTag({ type: "module", path: resolve("dist/content.js") });
+  await expect(page.locator('[data-glossa-surface="lighthouse"]')).toBeVisible();
+}
+
+test("slow learning records do not block reading and a failed preparation can recover", async ({ page }) => {
+  await holdLearningWords(page);
+  const attempts = async () => (await sentMessageTypes(page)).filter(type => type === "reading.prepare").length;
+  expect(await attempts()).toBe(1);
+  await page.evaluate(() => Reflect.get(window, "finishReading")(0, null));
+  await page.evaluate(() => document.querySelector("main")!.append(document.createElement("p")));
+  await expect.poll(attempts).toBe(2);
+  await page.evaluate(() => Reflect.get(window, "finishReading")(1, "go"));
+  await expect(page.locator('[data-glossa-surface="go"]')).toBeVisible();
+  await expect(page.locator('[data-glossa-surface="school"]')).toHaveCount(0);
+  expect(await attempts()).toBe(2);
+});
+
+test("late learning words cannot cross a switch or a chapter change", async ({ page }) => {
+  await holdLearningWords(page);
+  const lighthouse = page.locator('[data-glossa-surface="lighthouse"]');
+  await page.keyboard.press("Alt+g");
+  await expect(lighthouse).toHaveCount(0);
+  await page.keyboard.press("Alt+g");
+  await expect(lighthouse).toBeVisible();
+  await page.evaluate(() => history.pushState({}, "", "/two"));
+  await expect.poll(async () => (await sentMessageTypes(page)).filter(type => type === "reading.prepare").length).toBe(3);
+  await page.evaluate(() => {
+    const finish = Reflect.get(window, "finishReading");
+    finish(2, "school");
+    finish(1, null);
+    finish(0, "go");
+  });
+  await expect(page.locator('[data-glossa-surface="school"]')).toBeVisible();
+  await page.evaluate(() => {
+    const p = document.createElement("p");
+    p.textContent = "We go to school in the morning.";
+    document.querySelector("main")!.replaceChildren(p);
+  });
+  await expect(page.locator('[data-glossa-surface="school"]')).toBeVisible();
+  await expect(page.locator('[data-glossa-surface="go"]')).toHaveCount(0);
+  expect((await sentMessageTypes(page)).filter(type => type === "reading.prepare")).toHaveLength(3);
+});
+
 test("manual pages defer the word list until activation and honor edits during loading", async ({ page }) => {
   await page.setContent("<main><p>Deferred archive appears here.</p></main>");
   await installChromeRuntime(page, { translateShortcutKey: "Ctrl+Shift+G", autoTranslateEnabled: false, knownWordList: "junior-high" });
@@ -2675,7 +2746,10 @@ async function installChromeRuntime(page: Page | Frame, settings: RuntimeSetting
               return result;
             }
           }
-          const response = message.type === "settings.get"
+          const response = message.type === "reading.prepare"
+            ? { type: "reading.prepared", version: 1, requestId: message.requestId, source: "service-worker",
+                target: message.source, createdAt: Date.now(), payload: { words: [] } }
+            : message.type === "settings.get"
             ? {
               type: "settings.response",
               version: 1,
