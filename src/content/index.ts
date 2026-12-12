@@ -35,6 +35,7 @@ interface GlossSession {
   version: number;
   tokenMap: Map<string, ScannedToken>;
   pendingTokenIds: Set<string>;
+  outcomes: Record<GlossTokenPayload["status"] | "skipped", number>;
   pendingChunkAcks: Map<string, ChunkAck>;
   aborted: boolean;
   port: chrome.runtime.Port;
@@ -463,6 +464,7 @@ async function boot(): Promise<void> {
       version: sessionInput.version,
       tokenMap: sessionInput.tokenMap,
       pendingTokenIds: new Set(),
+      outcomes: { ready: 0, pending: 0, hidden: 0, error: 0, skipped: 0 },
       pendingChunkAcks: new Map(),
       aborted: false,
       port
@@ -528,7 +530,7 @@ async function boot(): Promise<void> {
       return;
     }
     if (message.type === "gloss.token") {
-      applyGlossOutcome(session, message.payload, reason, false);
+      applyGlossOutcome(session, message.payload);
       return;
     }
     if (message.type === "gloss.done") {
@@ -538,7 +540,7 @@ async function boot(): Promise<void> {
     failGlossSession(session, message.payload);
   };
 
-  const applyGlossOutcome = (session: GlossSession, outcome: GlossTokenPayload, reason: string, queued: boolean): void => {
+  const applyGlossOutcome = (session: GlossSession, outcome: GlossTokenPayload): void => {
     const current = currentGlossSession === session && session.version === scanVersion;
     const token = session.tokenMap.get(outcome.tokenId);
     const render = current
@@ -556,22 +558,7 @@ async function boot(): Promise<void> {
     if (current && token?.forceRefresh && (outcome.status === "ready" || outcome.status === "hidden")) {
       pendingGenerationRefreshKeys.delete(glossRefreshKey(token));
     }
-    trace({
-      component: "content-script",
-      operation: "content.token",
-      result: render.result === "skipped" ? "ignored" : "ok",
-      url: location.href,
-      details: {
-        reason,
-        scanId: session.scanId,
-        tokenId: outcome.tokenId,
-        status: outcome.status,
-        render: render.result,
-        skipReason: render.reason,
-        stale: !current,
-        queued
-      }
-    });
+    session.outcomes[render.result === "skipped" ? "skipped" : outcome.status]++;
   };
 
   const completeGlossSession = (session: GlossSession, reason: string): void => {
@@ -580,7 +567,7 @@ async function boot(): Promise<void> {
       operation: "content.scan.done",
       result: "ok",
       url: location.href,
-      details: { reason, scanId: session.scanId }
+      details: { reason, scanId: session.scanId, ...session.outcomes }
     });
     closeGlossSession(session);
   };

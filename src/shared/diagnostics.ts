@@ -1,4 +1,4 @@
-import { isErrorPayload } from "./errors";
+import { GlossaDiagnosticError, isErrorPayload } from "./errors";
 
 export type TraceComponent = "service-worker" | "content-script" | "options";
 export type TraceResult = "ok" | "error" | "timeout" | "ignored";
@@ -31,8 +31,8 @@ export interface SafeTraceEvent {
   url?: string;
   error?: {
     name: string;
-    message: string;
-    stack?: string;
+    status?: number;
+    code?: string;
   };
   details?: Record<string, string | number | boolean | undefined>;
 }
@@ -52,6 +52,7 @@ export function trace(event: TraceEvent): SafeTraceEvent {
 
 export function sanitizeTraceEvent(event: TraceEvent): SafeTraceEvent {
   const url = event.url ? sanitizeUrl(event.url) : undefined;
+  const origin = event.origin ? sanitizeUrl(event.origin) : undefined;
   const error = event.error === undefined ? undefined : sanitizeError(event.error);
   return {
     ts: new Date().toISOString(),
@@ -59,44 +60,63 @@ export function sanitizeTraceEvent(event: TraceEvent): SafeTraceEvent {
     component: event.component,
     operation: event.operation,
     result: event.result,
-    ...(event.requestId ? { requestId: event.requestId } : {}),
+    ...(event.requestId && diagnosticId.test(event.requestId) ? { requestId: event.requestId } : {}),
     ...(event.tabId === undefined ? {} : { tabId: event.tabId }),
     ...(event.frameId === undefined ? {} : { frameId: event.frameId }),
-    ...(event.documentId ? { documentId: event.documentId } : {}),
-    ...(event.origin ? { origin: event.origin } : {}),
+    ...(event.documentId && diagnosticId.test(event.documentId) ? { documentId: event.documentId } : {}),
+    ...(origin ? { origin } : {}),
     ...(url ? { url } : {}),
     ...(error ? { error } : {}),
-    ...(event.details ? { details: event.details } : {})
+    ...(event.details ? { details: diagnosticDetails(event.details) } : {})
   };
 }
 
 export function sanitizeUrl(input: string): string | undefined {
   try {
     const url = new URL(input);
-    return `${url.origin}${url.pathname}`;
+    return url.protocol === "http:" || url.protocol === "https:" ? url.origin : undefined;
   } catch {
     return undefined;
   }
 }
 
+// A service error can echo the whole request, and a file or data URL can
+// be the document itself. Log structured diagnostics without raw strings.
+const diagnosticId = /^(?:[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}|(?:scan|glossa)-\d+-[\da-f]+)$/i;
+const reasons = new Set([
+  "boot", "shortcut", "popup", "popup-state", "frame-sync", "frame-visible", "learning-words",
+  "visibility", "mutation", "scroll", "resize", "restore", "navigation", "card-created",
+  "settings-known-word-list", "settings-gloss-generation", "extension-context-invalidated"
+]);
+
+function diagnosticDetails(input: NonNullable<TraceEvent["details"]>): NonNullable<SafeTraceEvent["details"]> {
+  const output: NonNullable<SafeTraceEvent["details"]> = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (typeof value === "number" || typeof value === "boolean") output[key] = value;
+    else if (typeof value === "string" && (
+      (key === "reason" && reasons.has(value))
+      || (key === "scanId" && diagnosticId.test(value))
+      || (key === "chunkIdHash" && /^[a-f0-9]{1,8}$/.test(value))
+      || (key === "store" && (value === "lexicon" || value === "glossCache"))
+      || (key === "trigger" && ["settings-change", "time", "size"].includes(value))
+    )) output[key] = value;
+  }
+  return output;
+}
+
 export function sanitizeError(error: unknown): SafeTraceEvent["error"] {
-  if (error instanceof Error) {
+  const payload = error instanceof GlossaDiagnosticError ? error.payload : error;
+  if (isErrorPayload(payload)) {
     return {
-      name: error.name,
-      message: error.message,
-      ...(error.stack ? { stack: error.stack } : {})
+      name: payload.service ? `${payload.service}:${payload.reason}` : payload.reason,
+      ...(payload.status === undefined ? {} : { status: payload.status }),
+      ...(payload.code ? { code: payload.code } : {})
     };
   }
-  if (isErrorPayload(error)) {
-    return {
-      name: error.service ? `${error.service}:${error.reason}` : error.reason,
-      message: error.message
-    };
-  }
-  return {
-    name: "Error",
-    message: String(error)
-  };
+  if (error instanceof TypeError) return { name: "TypeError" };
+  if (error instanceof SyntaxError) return { name: "SyntaxError" };
+  if (error instanceof DOMException) return { name: "DOMException", status: error.code };
+  return { name: "Error" };
 }
 
 function extensionVersion(): string {
