@@ -25,10 +25,13 @@ test("shortcuts follow one tab across origins, a late srcdoc and chapter changes
     const ready = (word: string) => `[data-glossa-surface="${word}"][data-glossa-status="ready"]`;
     const mainWord = page.locator(ready("lighthouse"));
     const bookWord = book.locator(ready("glacier"));
-    // macOS reports the character produced by Option+G, not "g".
-    await page.evaluate(() => document.dispatchEvent(new KeyboardEvent("keydown", {
-      key: "©", code: "KeyG", altKey: true, bubbles: true, cancelable: true
-    })));
+    // Send the macOS Option+G mapping through the browser. Page-created
+    // KeyboardEvents cannot authorize a translation.
+    const session = await context.newCDPSession(page);
+    const optionG = { key: "©", code: "KeyG", modifiers: 1, windowsVirtualKeyCode: 71 };
+    await session.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...optionG });
+    await session.send("Input.dispatchKeyEvent", { type: "keyUp", ...optionG });
+    await session.detach();
     await expect(mainWord).toBeVisible();
     await expect(bookWord).toBeVisible();
     await page.evaluate(() => {
