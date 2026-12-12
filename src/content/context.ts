@@ -5,13 +5,15 @@ import { passages, type Passage } from "./sentences";
 const BOUNDARIES = "p,li,blockquote,dd,dt,figcaption,caption,td,th,h1,h2,h3,h4,h5,h6,main,section,article,aside,nav,header,footer,address,div,body,button,summary,[role=button]";
 export interface SentenceContext extends Passage { boundary: Node }
 
+export function sentenceBoundary(parent: Node): Node {
+  return (parent instanceof Element && parent.closest(BOUNDARIES)) || parent.getRootNode();
+}
+
 function boundaryFor(node: Text): Node {
   const registry = occurrencesFor(node.ownerDocument);
   const token = registry.findFromNode(node);
   const wrapper = token && registry.handlesFor(token.id)?.wrapper;
-  const parent = wrapper?.parentNode ?? node.parentNode;
-  if (parent instanceof ShadowRoot) return parent;
-  return (parent instanceof Element && parent.closest(BOUNDARIES)) || node.getRootNode();
+  return sentenceBoundary(wrapper?.parentNode ?? node.parentNode ?? node);
 }
 
 // Flatten inline markup once, preserving UTF-16 offsets into the original

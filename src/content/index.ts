@@ -813,7 +813,7 @@ async function boot(): Promise<void> {
         attributesChanged = true;
       } else {
         if (isExcludedBranch(mutation.target)) continue;
-        viewport?.changed(mutation);
+        if (viewport?.changed(mutation) === false) continue;
         textChanged = true;
       }
       changed = true;
