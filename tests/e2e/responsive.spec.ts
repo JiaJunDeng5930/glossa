@@ -24,6 +24,7 @@ test("onboarding fits the usable width beside a classic scrollbar", async ({ pag
   await page.setViewportSize({ width: 305, height: 720 });
   await loadStaticPage(page, "dist/onboarding/onboarding.html", [
     "dist/assets/theme.css",
+    "dist/assets/interface.css",
     "dist/assets/onboarding.css"
   ]);
   await expectNoHorizontalOverflow(page);

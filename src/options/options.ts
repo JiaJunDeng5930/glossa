@@ -1,4 +1,4 @@
-import { settingsFieldFeedback } from "./formValidation";
+import { createFieldErrors, settingsFieldFeedback } from "../shared/formValidation";
 import { normalizeLemma } from "../core/state";
 import { diagnosticErrorFrom } from "../shared/errors";
 import {
@@ -53,8 +53,7 @@ const knownWordsSearch = document.querySelector<HTMLInputElement>("#known-words-
 const knownWordsSearchSummary = document.querySelector<HTMLOutputElement>("#known-words-search-summary")!;
 let knownWordsRecords: VocabularyRecord[] = [];
 let settingsLoadState: "loading" | "error" | "ready" = "loading";
-let invalidControl: HTMLElement | undefined;
-let fieldError: HTMLElement | undefined;
+const fieldErrors = createFieldErrors(form);
 let validationMessage = "";
 const saveLabel = saveButton.querySelector<HTMLElement>(".save-label")!;
 const shortcutCapture = document.querySelector<HTMLButtonElement>("#shortcut-capture")!;
@@ -219,7 +218,7 @@ function syncDraftFromForm(focusError = false, editedControl?: string): GlossaSe
   }
   const wasInvalid = formValidationError;
   formValidationError = false;
-  clearFieldError();
+  fieldErrors.clear();
   const patch = diffSettings(draft.value, next);
   if (Object.keys(patch).length > 0) draft.edit(patch);
   updatePreview(draft.value);
@@ -231,21 +230,8 @@ function syncDraftFromForm(focusError = false, editedControl?: string): GlossaSe
   return draft.value;
 }
 
-function clearFieldError(): void {
-  invalidControl?.removeAttribute("aria-invalid");
-  if (invalidControl && fieldError) {
-    const descriptions = (invalidControl.getAttribute("aria-describedby") ?? "").split(" ").filter((id) => id && id !== fieldError!.id);
-    if (descriptions.length) invalidControl.setAttribute("aria-describedby", descriptions.join(" "));
-    else invalidControl.removeAttribute("aria-describedby");
-  }
-  fieldError?.remove();
-  invalidControl = undefined;
-  fieldError = undefined;
-}
-
 function markFormInvalid(error: unknown, focusError: boolean, editedControl?: string): void {
   formValidationError = true;
-  clearFieldError();
   const feedback = settingsFieldFeedback(error);
   const changedControl = editedControl ?? feedback?.control;
   if (changedControl && ["provider", "aiEndpoint", "apiKey", "modelVersion", "reasoningEffort", "aiRequestTimeoutSeconds"].includes(changedControl)) aiController?.invalidate();
@@ -253,33 +239,18 @@ function markFormInvalid(error: unknown, focusError: boolean, editedControl?: st
   if (changedControl && ["ankiEndpoint", "ankiRequestTimeoutSeconds", "ankiDeck", "ankiModelName"].includes(changedControl)) ankiController?.invalidate();
   if (changedControl && ["ankiEndpoint", "ankiRequestTimeoutSeconds"].includes(changedControl)) catalogController?.invalidate();
   validationMessage = feedback?.message ?? "部分设置填写有误，请检查后再保存。";
-  const control = feedback && form.elements.namedItem(feedback.control);
-  if (control instanceof HTMLElement) {
-    invalidControl = control;
-    control.setAttribute("aria-invalid", "true");
-    fieldError = document.createElement("span");
-    fieldError.id = "settings-field-error";
-    fieldError.className = "field-error";
-    fieldError.textContent = validationMessage;
-    control.setAttribute("aria-describedby", [control.getAttribute("aria-describedby"), fieldError.id].filter(Boolean).join(" "));
-    control.after(fieldError);
-    if (focusError) focusInvalidControl();
-  }
+  fieldErrors.show(feedback);
+  if (focusError) fieldErrors.focus();
   // A field error cannot unlock the pending save or an unrelated connection operation.
   setSaveState(draft?.saving ? "saving" : "error");
   setStatus(validationMessage, "error");
-}
-
-function focusInvalidControl(): void {
-  invalidControl?.scrollIntoView({ block: "center", behavior: "instant" });
-  invalidControl?.focus({ preventScroll: true });
 }
 
 function canRunSettingsOperation(): boolean {
   if (settingsLoadState !== "ready") return false;
   if (!formValidationError) return true;
   setStatus(validationMessage, "error");
-  focusInvalidControl();
+  fieldErrors.focus();
   return false;
 }
 

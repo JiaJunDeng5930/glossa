@@ -1,3 +1,4 @@
+import { applyAppearance, createInlineWord, showInlineLabel, type InlineWord } from "./inlineWord";
 import { createInlineStyles } from "./inlineStyles";
 import { openGloss, popoverStyle, type OpenGloss } from "./glossPopover";
 import { DEFAULT_SETTINGS, type AppearanceSettings, type GlossTokenPayload } from "../shared/types";
@@ -37,7 +38,11 @@ export interface CardFeedbackInput {
 
 type GlossState = { status: "none" | "pending" | "hidden" } | { status: "ready"; display: string; definitions?: string[] } | { status: "error"; message: string };
 type FeedbackState = { status: "none" } | { status: Exclude<CardFeedback, "card-cancelled">; message?: string };
-interface RenderedOccurrence { token: ScannedToken; wrapper: HTMLElement; surface: HTMLElement; label: HTMLElement; width: HTMLElement; gloss: GlossState; feedback: FeedbackState }
+interface RenderedOccurrence extends InlineWord {
+  token: ScannedToken;
+  gloss: GlossState;
+  feedback: FeedbackState;
+}
 
 export function createGlossOverlay(doc: Document, appearance: AppearanceSettings = DEFAULT_SETTINGS.appearance): GlossOverlay {
   const registry = occurrencesFor(doc);
@@ -204,24 +209,7 @@ export function createGlossOverlay(doc: Document, appearance: AppearanceSettings
     }
     const root = location.node.getRootNode();
     if (root instanceof Document || root instanceof ShadowRoot) { registry.observe(root); registry.mutate(() => installStyle(root)); }
-    const wrapper = doc.createElement("glossa-word");
-    wrapper.dataset.glossaToken = token.id;
-    wrapper.dataset.glossaOwned = "1";
-    wrapper.dataset.glossaSurface = token.surface;
-    wrapper.className = "notranslate";
-    wrapper.setAttribute("translate", "no");
-    applyAppearance(wrapper, appearance);
-    const label = doc.createElement("glossa-label");
-    const width = doc.createElement("glossa-width");
-    const surface = doc.createElement("glossa-source");
-    width.setAttribute("aria-hidden", "true");
-    label.lang = "zh-CN";
-    label.dataset.glossaTokenLabel = token.id;
-    label.dataset.glossaLabel = token.id;
-    width.dataset.glossaTokenWidth = token.id;
-    surface.dataset.glossaTokenSurface = token.id;
-    for (const node of [label, width, surface]) { node.dataset.glossaOwned = "1"; node.setAttribute("translate", "no"); }
-    wrapper.append(width, label, surface);
+    const { wrapper, surface, label, width } = createInlineWord(doc, token.id, token.surface, appearance);
     const link = location.node.parentElement?.closest("a");
     if (link) {
       wrapper.dataset.glossaInLink = "1";
@@ -267,8 +255,7 @@ export function createGlossOverlay(doc: Document, appearance: AppearanceSettings
       : gloss.status === "error" ? gloss.message
       : gloss.status === "pending" ? `${record.token.surface}：正在生成释义` : `${record.token.surface}：${display}`;
     registry.mutate(() => {
-      record.label.dataset.glossaVisual = display; record.width.dataset.glossaVisual = display;
-      record.wrapper.dataset.glossaDisplay = display;
+      showInlineLabel(record, display);
       record.wrapper.dataset.glossaDisplayKind = kind;
       record.wrapper.dataset.glossaStatus = gloss.status;
       if (feedback.status === "none") delete record.wrapper.dataset.glossaFeedback;
@@ -328,16 +315,6 @@ export function createGlossOverlay(doc: Document, appearance: AppearanceSettings
     ownsMutation(record) { return registry.ownsMutation(record); },
     refreshKeys() { return new Set(Array.from(rendered.values()).filter(record => record.gloss.status === "ready" && registry.valid(record.token)).map(record => glossRefreshKey(record.token))); }
   };
-}
-
-function applyAppearance(host: HTMLElement, appearance: AppearanceSettings): void {
-  host.style.setProperty("--glossa-text-color", appearance.textColor ?? DEFAULT_SETTINGS.appearance.textColor);
-  host.style.setProperty("--glossa-bg-color", appearance.backgroundColor ?? DEFAULT_SETTINGS.appearance.backgroundColor);
-  host.style.setProperty("--glossa-card-success-bg-color", appearance.cardSuccessBackgroundColor ?? DEFAULT_SETTINGS.appearance.cardSuccessBackgroundColor);
-  host.style.setProperty("--glossa-card-error-bg-color", appearance.cardErrorBackgroundColor ?? DEFAULT_SETTINGS.appearance.cardErrorBackgroundColor);
-  host.style.setProperty("--glossa-bg-alpha", `${Math.round((appearance.backgroundOpacity ?? DEFAULT_SETTINGS.appearance.backgroundOpacity) * 100)}%`);
-  host.style.setProperty("--glossa-font-family", appearance.fontFamily ?? DEFAULT_SETTINGS.appearance.fontFamily);
-  host.style.setProperty("--glossa-font-size", `${appearance.fontSize ?? DEFAULT_SETTINGS.appearance.fontSize}px`);
 }
 
 function feedbackFallback(feedback: Exclude<CardFeedback, "card-cancelled">): string {

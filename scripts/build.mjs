@@ -34,6 +34,8 @@ const publishedAssetPaths = [
   "icon-48.png",
   "icon-128.png",
   "logo.png",
+  "lighthouse.webp",
+  "interface.css",
   "onboarding.css",
   "options.css",
   "popup.css",

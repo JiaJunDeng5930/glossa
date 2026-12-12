@@ -1,4 +1,4 @@
-import { SETTINGS_RULES, SettingsValidationError, type SettingsNumberRule } from "../shared/settings";
+import { SETTINGS_RULES, SettingsValidationError, type SettingsNumberRule } from "./settings";
 
 interface FieldFeedback {
   control: string;
@@ -26,4 +26,43 @@ const fields: Record<string, FieldFeedback> = {
 
 export function settingsFieldFeedback(error: unknown): FieldFeedback | undefined {
   return error instanceof SettingsValidationError ? fields[error.field] : undefined;
+}
+
+export function createFieldErrors(form: HTMLFormElement) {
+  let current: HTMLElement | undefined;
+  const message = document.createElement("span");
+  message.id = "settings-field-error";
+  message.className = "field-error";
+
+  function clear(): void {
+    if (!current) return;
+    current.removeAttribute("aria-invalid");
+    const descriptions = (current.getAttribute("aria-describedby") ?? "").split(" ").filter(id => id && id !== message.id);
+    if (descriptions.length) current.setAttribute("aria-describedby", descriptions.join(" "));
+    else current.removeAttribute("aria-describedby");
+    message.remove();
+    current = undefined;
+  }
+
+  function show(feedback?: FieldFeedback): void {
+    const control = feedback && form.elements.namedItem(feedback.control);
+    if (!feedback || !(control instanceof HTMLElement)) {
+      clear();
+      return;
+    }
+    message.textContent = feedback.message;
+    if (control === current) return;
+    clear();
+    current = control;
+    control.setAttribute("aria-invalid", "true");
+    control.setAttribute("aria-describedby", [control.getAttribute("aria-describedby"), message.id].filter(Boolean).join(" "));
+    control.after(message);
+  }
+
+  function focus(): void {
+    current?.scrollIntoView({ block: "center", behavior: "instant" });
+    current?.focus({ preventScroll: true });
+  }
+
+  return { clear, show, focus };
 }

@@ -3,279 +3,211 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Glossa 首次设置</title>
+    <title>开始使用 Glossa</title>
+    <link rel="icon" href="../assets/icon-32.png">
     <link rel="stylesheet" href="../assets/theme.css">
+    <link rel="stylesheet" href="../assets/interface.css">
     <link rel="stylesheet" href="../assets/onboarding.css">
   </head>
   <body>
     <main>
-      <form id="settings-form" class="onboarding-shell">
-      <header class="onboarding-header">
-        <img class="brand-logo" src="../assets/logo.png" alt="Glossa">
-        <div class="header-status">
-          <output id="status" role="status"></output>
-          <button id="retry-load" class="secondary-action" type="button" hidden>重试加载</button>
-        </div>
-      </header>
-
-      <section class="onboarding-step" data-step="smart" aria-labelledby="smart-heading">
-        <div class="step-copy">
-          <p class="document-label">识别</p>
-          <h1 id="smart-heading">哪些词会显示释义</h1>
-          <p>Glossa 为基础词表和已掌握词汇以外的词显示中文释义。显示过释义的词会记为已掌握；加入 Anki 的词在设定天数内仍会显示释义。</p>
-        </div>
-        <article class="vocab-preview" aria-label="词汇状态示例">
-          <div>
-            <span>familiar</span>
-            <strong>已掌握</strong>
+      <form id="settings-form" class="onboarding-shell" novalidate>
+        <header class="onboarding-header">
+          <img class="brand-logo" src="../assets/logo.png" alt="Glossa">
+          <div class="header-status">
+            <output id="status" role="status"></output>
+            <button id="retry-load" class="secondary-action" type="button" hidden>重试加载</button>
           </div>
-          <div>
-            <span>gloss</span>
-            <strong>生词</strong>
+          <span class="guide-title">使用指南</span>
+        </header>
+
+        <section class="onboarding-step" data-step="smart" aria-labelledby="smart-heading">
+          <div class="step-copy">
+            <p class="document-label">欢迎使用 Glossa</p>
+            <h1 id="smart-heading">看一眼释义，<br><span>接着读下去。</span></h1>
+            <p>中文释义会出现在生词上方，熟悉的词保留原样。按 <kbd data-translate-key>Alt + G</kbd> 试试在原文和标注之间切换。</p>
+            <p class="field-help" id="reading-mode"></p>
           </div>
-          <div>
-            <span>context</span>
-            <strong>学习中</strong>
+          <article class="sheet" aria-label="试读">
+            <div class="sample-header">
+              <h2 lang="en">The Last Light</h2>
+              <button type="button" class="toggle-sample" data-sample="opening" aria-controls="opening">显示原文</button>
+            </div>
+            <img class="coast" src="../assets/lighthouse.webp" alt="落日下的海湾和灯塔" width="1314" height="438">
+            <p class="passage" id="opening" lang="en">At <span data-meaning="黄昏">dusk</span>, a pale <span data-meaning="光束">beam</span> of light crosses the bay. From the shore, we watch a <span data-meaning="帆船">sailboat</span> pass the <span data-meaning="灯塔">lighthouse</span> and slowly fade from view.</p>
+          </article>
+        </section>
+
+        <section class="onboarding-step" data-step="translation" aria-labelledby="translation-heading" hidden>
+          <div class="step-copy">
+            <p class="document-label">网页阅读</p>
+            <h1 id="translation-heading">随时回到原文</h1>
+            <p>打开英文网页，点击工具栏里的 Glossa，选择「翻译本页」。再按一次 <kbd data-translate-key>Alt + G</kbd> 就能收起释义。</p>
+            <p class="field-help">如果看不到图标，打开 Chrome 工具栏的「扩展程序」，将 Glossa 固定到工具栏。</p>
           </div>
-        </article>
-      </section>
+          <article class="sheet" aria-label="翻译本页预览">
+            <div class="sample-header">
+              <h2 lang="en">On the Shore</h2>
+              <button type="button" class="toggle-sample" data-sample="translation-sample" aria-controls="translation-sample">显示标注</button>
+            </div>
+            <p class="passage" id="translation-sample" lang="en">The last light begins to <span data-meaning="消退">fade</span>. A <span data-meaning="微光">glimmer</span> on the <span data-meaning="地平线">horizon</span> tells us the boat is still there.</p>
+            <p class="sample-note">现在按 <kbd data-translate-key>Alt + G</kbd>，或用上方按钮试一试。</p>
+          </article>
+        </section>
 
-      <section class="onboarding-step reading-step" data-step="translation" aria-labelledby="translation-heading" hidden>
-        <div class="step-copy">
-          <p class="document-label">首次使用</p>
-          <h1 id="translation-heading">翻译本页</h1>
-          <p>点击扩展图标，再点击“翻译本页”，网页中的生词旁就会显示中文释义。</p>
-        </div>
-        <article class="reading-preview" aria-label="翻译本页预览">
-          <p>
-            Long articles reward a steady pace. Glossa keeps the sentence intact while a quiet
-            <span class="glossa-word"><span>释义</span><strong>gloss</strong></span>
-            clarifies
-            <span class="glossa-word"><span>语境</span><strong>context</strong></span>
-            where it helps.
-          </p>
-        </article>
-      </section>
-
-      <section class="onboarding-step reading-step" data-step="anki-click" aria-labelledby="anki-click-heading" hidden>
-        <div class="step-copy">
-          <p class="document-label">Anki</p>
-          <h1 id="anki-click-heading">加入 Anki</h1>
-          <p>连接 Anki 后，按住 Alt 并点击单词，就会为这个词创建一张 Anki 卡片。</p>
-        </div>
-        <article class="reading-preview" aria-label="加入 Anki 预览">
-          <p>
-            A useful word becomes
-            <span class="glossa-word target-word"><span>不可或缺</span><strong>indispensable</strong></span>
-            when it appears often in long reading.
-          </p>
-          <div class="key-hint" aria-hidden="true">
-            <kbd>Alt</kbd>
-            <span>+</span>
-            <span>点击</span>
+        <section class="onboarding-step" data-step="anki-click" aria-labelledby="anki-click-heading" hidden>
+          <div class="step-copy">
+            <p class="document-label">复习卡片 · 可选</p>
+            <h1 id="anki-click-heading">把单词连同原句<br>一起记住</h1>
+            <p>连接 Anki 后，在网页上按住 <kbd data-card-key>Alt</kbd> 并点击单词，就能做一张卡片。没有标注的词也可以选。</p>
+            <p class="field-help">在这里点一下带下划线的词试试。示例不会写入 Anki。</p>
           </div>
-        </article>
-      </section>
+          <article class="sheet" aria-label="复习卡片预览">
+            <div class="sample-header">
+              <h2 lang="en">A Word in Context</h2>
+            </div>
+            <p class="passage" lang="en" id="card-sentence">The <button type="button" data-answer="灯塔">lighthouse</button> sends a <button type="button" data-answer="稳定的">steady</button> <button type="button" data-answer="光束">beam</button> across the bay.</p>
+            <div class="card-answer" aria-live="polite">
+              <p id="card-prompt">选择一个单词，查看卡片背面。</p>
+              <strong lang="en" id="card-word"></strong>
+              <span id="card-meaning"></span>
+            </div>
+          </article>
+        </section>
 
-      <section class="onboarding-step" data-step="word-list" aria-labelledby="word-list-heading" hidden>
-        <div class="step-copy">
-          <p class="document-label">词表</p>
-          <h1 id="word-list-heading">选择基础词表</h1>
-          <p>所选词表中的单词不会显示释义。选择适合自己英语水平的词表，之后也可以在设置中更改。</p>
-        </div>
-        <div class="single-form">
-          <label>
-            基础词表
-            <select name="knownWordList"></select>
-          </label>
-        </div>
-      </section>
-
-      <section class="onboarding-step" data-step="appearance" aria-labelledby="appearance-heading" hidden>
-        <div class="step-copy">
-          <p class="document-label">外观</p>
-          <h1 id="appearance-heading">设置释义样式</h1>
-          <p>调整单词旁中文释义的字体和颜色，以及加入 Anki 后提示的颜色。</p>
-        </div>
-        <div class="color-editor">
-          <label>
-            文字颜色
-            <input name="glossTextColor" type="color">
-          </label>
-          <label>
-            背景颜色
-            <input name="glossBackgroundColor" type="color">
-          </label>
-          <label>
-            加入成功时的背景颜色
-            <input name="cardSuccessBackgroundColor" type="color">
-          </label>
-          <label>
-            加入失败时的背景颜色
-            <input name="cardErrorBackgroundColor" type="color">
-          </label>
-          <label>
-            <span>背景不透明度 <output id="gloss-background-opacity-value" for="gloss-background-opacity">94%</output></span>
-            <input id="gloss-background-opacity" name="glossBackgroundOpacity" type="range">
-          </label>
-          <label>
-            字体
-            <select name="glossFontFamily">
-              <option value="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">系统无衬线</option>
-              <option value="Georgia, Times New Roman, serif">衬线</option>
-              <option value="Inter, ui-sans-serif, system-ui, sans-serif">Inter</option>
-              <option value="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">等宽</option>
-            </select>
-          </label>
-          <label>
-            字号
-            <input name="glossFontSize" type="number">
-          </label>
-          <div id="gloss-preview" class="gloss-preview" aria-label="释义样式预览">
-            <p>
-              Readers can
-              <span class="preview-word">
-                <strong class="preview-gloss">适应</strong>
-                <span>adapt</span>
-              </span>
-              and mark
-              <span class="preview-word">
-                <strong class="preview-gloss preview-gloss-success">完成</strong>
-                <span>cards</span>
-              </span>
-              while failures show
-              <span class="preview-word">
-                <strong class="preview-gloss preview-gloss-error">×</strong>
-                <span>errors</span>
-              </span>
-              in place.
-            </p>
+        <section class="onboarding-step" data-step="word-list" aria-labelledby="word-list-heading" hidden>
+          <div class="step-copy">
+            <p class="document-label">词汇水平</p>
+            <h1 id="word-list-heading">哪些词不用标？</h1>
+            <p>选一本你已经熟悉的词表。Glossa 会跳过表里的词，也会记住之前给你标过的词。</p>
+            <p class="field-help">刚加入 Anki 的词会继续显示几天。你可以在设置里调整天数、管理已掌握的词。</p>
           </div>
-        </div>
-      </section>
+          <article class="sheet">
+            <label>基础词表<select name="knownWordList"></select></label>
+            <p id="levels" class="passage" lang="en">At <span data-meaning="黄昏">dusk</span>, a <span data-meaning="远处的">distant</span> <span data-meaning="灯塔">lighthouse</span> can guide a boat through the <span data-meaning="薄雾">mist</span>.</p>
+            <output id="list-feedback" class="sample-note" role="status"></output>
+          </article>
+        </section>
 
-      <section class="onboarding-step" data-step="ai" aria-labelledby="ai-heading" hidden>
-        <div class="step-copy">
-          <p class="document-label">AI</p>
-          <h1 id="ai-heading">选择翻译方式</h1>
-          <p>本地词典可以直接使用。希望按上下文选词义时，选择在线服务并测试连接。</p>
-        </div>
-        <div class="settings-form">
-          <label>
-                翻译方式
-                <select name="translationMode">
-                  <option value="dictionary">本地词典（离线）</option>
-                  <option value="llm">普通 AI</option>
-                  <option value="dictionary-jev">Jev（从词典中选择释义）</option>
-                </select>
-              </label>
-          <p class="field-help" data-local-settings hidden>无需密钥。直接显示词典中的常见释义，点开标注可查看其他词义。制卡会使用原句和词典释义。</p>
+        <section class="onboarding-step" data-step="appearance" aria-labelledby="appearance-heading" hidden>
+          <div class="step-copy">
+            <p class="document-label">阅读外观</p>
+            <h1 id="appearance-heading">调到读着舒服</h1>
+            <p>先看上方的中文是否清晰，再试试字号和底色。下方两种标记分别表示制卡成功和失败。</p>
+          </div>
+          <div class="sheet settings-form">
+            <div id="gloss-preview" class="gloss-preview" aria-label="释义样式预览">
+              <p class="passage" lang="en">A <span data-meaning="帆船">sailboat</span> came into the <span data-meaning="港口">harbor</span>.</p>
+              <p class="feedback-sample" lang="en"><span data-meaning="✓ 灯塔" data-feedback="card-success">lighthouse</span> <span data-meaning="× 光束" data-feedback="card-error">beam</span></p>
+            </div>
+            <label>字体
+              <select name="glossFontFamily">
+                <option value="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">系统无衬线</option>
+                <option value="Georgia, Times New Roman, serif">衬线</option>
+                <option value="Inter, ui-sans-serif, system-ui, sans-serif">Inter</option>
+                <option value="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">等宽</option>
+              </select>
+            </label>
+            <label>字号（像素）<input name="glossFontSize" type="number"></label>
+            <label class="color">文字颜色<input name="glossTextColor" type="color"></label>
+            <label class="color">背景颜色<input name="glossBackgroundColor" type="color"></label>
+            <label class="color">制卡成功<input name="cardSuccessBackgroundColor" type="color"></label>
+            <label class="color">制卡失败<input name="cardErrorBackgroundColor" type="color"></label>
+            <label class="wide">
+              <span>背景不透明度 <output id="gloss-background-opacity-value" for="gloss-background-opacity">94%</output></span>
+              <input id="gloss-background-opacity" name="glossBackgroundOpacity" type="range">
+            </label>
+            <button class="text-action" type="button" id="reset-appearance">恢复默认外观</button>
+          </div>
+        </section>
+
+        <section class="onboarding-step" data-step="ai" aria-labelledby="ai-heading" hidden>
+          <div class="step-copy">
+            <p class="document-label">翻译来源</p>
+            <h1 id="ai-heading">选择翻译方式</h1>
+            <p>本地词典可以直接用。需要根据语境选词义时，可以改用在线服务并测试连接。</p>
+            <p class="field-help">在线翻译会把待查的单词和所在句子发给你选择的服务。</p>
+          </div>
+          <div class="sheet settings-form">
+            <label class="wide">翻译方式
+              <select name="translationMode">
+                <option value="dictionary">本地词典（离线）</option>
+                <option value="llm">普通 AI</option>
+                <option value="dictionary-jev">Jev（从词典中选择释义）</option>
+              </select>
+            </label>
+            <p class="field-help" data-local-settings hidden>无需密钥。展开标注可查看其他词义。制卡时，正面保留原句，背面显示中文释义。</p>
             <div data-dictionary-settings hidden>
-            <label class="checkbox-field">
-                  <input name="fallbackToLlm" type="checkbox">
-                  <span>词典未收录时使用普通 AI 翻译</span>
-                </label>
-                <p class="field-help">如果词典没有收录，且未启用普通 AI 或普通 AI 不可用，单词旁会显示红叉。</p>
-            <label>
-                  Jev 接口地址
-                  <input name="jevEndpoint" autocomplete="off">
-                </label>
-                <label>
-                  Jev API Key
-                  <input name="jevApiKey" type="password" autocomplete="off">
-                </label>
-                <label>
-                  Jev 模型
-                  <input name="jevModel" autocomplete="off">
-                </label>
-                <label>
-                  Jev 请求超时（秒）
-                  <input name="jevRequestTimeoutSeconds" type="number">
-                </label>
-            <button id="test-jev" class="secondary-action" type="button" data-state="idle">测试 Jev 连接</button>
-            <output id="jev-status" class="inline-status" role="status"></output>
+              <label class="wide">Jev 接口地址<input name="jevEndpoint" type="url" autocomplete="off"></label>
+              <label class="wide">Jev API Key<input name="jevApiKey" type="password" autocomplete="off"></label>
+              <label>Jev 模型<input name="jevModel" autocomplete="off"></label>
+              <label>请求超时（秒）<input name="jevRequestTimeoutSeconds" type="number"></label>
+              <button id="test-jev" class="secondary-action" type="button" data-state="idle">测试 Jev 连接</button>
+              <output id="jev-status" class="inline-status" role="status"></output>
+              <label class="checkbox-field">
+                <input name="fallbackToLlm" type="checkbox">
+                <span>词典未收录时使用普通 AI 翻译</span>
+              </label>
+            </div>
+            <div data-onboarding-llm-settings>
+              <p class="field-help">普通 AI 还会生成 Anki 卡片。使用 Jev 翻译时，测试 Jev 连接即可继续。</p>
+              <label>AI 服务<select name="provider"></select></label>
+              <label>模型<input name="modelVersion" autocomplete="off"></label>
+              <label class="wide">AI 接口地址<input name="aiEndpoint" type="url" autocomplete="off"></label>
+              <label class="wide" data-ai-field="api-key">AI API Key<input name="apiKey" type="password" autocomplete="off"></label>
+              <label data-ai-field="reasoning">推理强度<select name="reasoningEffort"></select></label>
+              <label>请求超时（秒）<input name="aiRequestTimeoutSeconds" type="number"></label>
+              <button id="test-ai" class="secondary-action" type="button" data-state="idle">测试连接</button>
+              <output id="ai-status" class="inline-status" role="status"></output>
+            </div>
           </div>
-          <div data-onboarding-llm-settings>
-            <p class="field-help">使用在线翻译时，普通 AI 也负责生成 Anki 卡片。使用 Jev 时，只需测试 Jev 连接即可继续。</p>
-          <label>
-            AI 服务
-          <select name="provider"></select>
-          </label>
-          <label>
-            AI 接口地址
-            <input name="aiEndpoint" autocomplete="off">
-          </label>
-          <label data-ai-field="api-key">
-            AI API Key
-            <input name="apiKey" type="password" autocomplete="off">
-          </label>
-          <label>
-            模型
-            <input name="modelVersion" autocomplete="off">
-          </label>
-          <label data-ai-field="reasoning">
-            推理强度
-            <select name="reasoningEffort"></select>
-          </label>
-          <label>
-            AI 请求超时（秒）
-            <input name="aiRequestTimeoutSeconds" type="number">
-          </label>
-          <button id="test-ai" class="secondary-action" type="button" data-state="idle">测试连接</button>
-          <output id="ai-status" class="inline-status" role="status"></output>
+        </section>
+
+        <section class="onboarding-step" data-step="anki" aria-labelledby="anki-heading" hidden>
+          <div class="step-copy">
+            <p class="document-label">复习卡片 · 可选</p>
+            <h1 id="anki-heading">连接 Anki</h1>
+            <p>在电脑版 Anki 中安装 <a href="https://ankiweb.net/shared/info/2055492159" target="_blank" rel="noreferrer">AnkiConnect ↗</a>，插件代码为 <code>2055492159</code>。重启 Anki 后，保持它打开。</p>
+            <p class="field-help">刷新牌组与模板，选好后测试连接。只想阅读的话，可以直接跳过。</p>
           </div>
-        </div>
-      </section>
+          <div class="sheet settings-form">
+            <label class="wide">AnkiConnect 接口地址<input name="ankiEndpoint" type="url" autocomplete="off"></label>
+            <button id="refresh-anki" class="secondary-action wide" type="button" data-state="idle">刷新牌组与模板</button>
+            <label>Anki 牌组<select name="ankiDeck" disabled></select></label>
+            <label>卡片模板<select name="ankiModelName" disabled></select></label>
+            <label>请求超时（秒）<input name="ankiRequestTimeoutSeconds" type="number"></label>
+            <label>重复提示时长（秒）<input name="duplicatePromptSeconds" type="number"></label>
+            <button id="test-anki" class="secondary-action" type="button" data-state="idle">测试连接</button>
+            <output id="anki-status" class="inline-status" role="status"></output>
+          </div>
+        </section>
 
-      <section class="onboarding-step" data-step="anki" aria-labelledby="anki-heading" hidden>
-        <div class="step-copy">
-          <p class="document-label">Anki</p>
-          <h1 id="anki-heading">连接 Anki</h1>
-          <p><a href="https://ankiweb.net/shared/info/2055492159" target="_blank" rel="noreferrer">安装 AnkiConnect（代码 2055492159）</a>，保持 Anki 打开，再选择牌组和模板。</p>
-        </div>
-        <div class="settings-form">
-          <label>
-            AnkiConnect 接口地址
-            <input name="ankiEndpoint" autocomplete="off">
-          </label>
-          <label>
-            Anki 牌组
-            <select name="ankiDeck" disabled></select>
-          </label>
-          <label>
-            Anki 卡片模板
-            <select name="ankiModelName" disabled></select>
-          </label>
-          <label>
-            Anki 请求超时（秒）
-            <input name="ankiRequestTimeoutSeconds" type="number">
-          </label>
-          <label>
-            重复加入提示时长（秒）
-            <input name="duplicatePromptSeconds" type="number">
-          </label>
-          <button id="refresh-anki" class="secondary-action" type="button" data-state="idle">刷新牌组与模板</button>
-          <button id="test-anki" class="secondary-action" type="button" data-state="idle">测试连接</button>
-          <output id="anki-status" class="inline-status" role="status"></output>
-        </div>
-      </section>
+        <section class="onboarding-step" data-step="finish" aria-labelledby="finish-heading" hidden>
+          <div class="step-copy">
+            <p class="document-label">准备好了</p>
+            <h1 id="finish-heading">读你的第一篇吧。</h1>
+            <p>回到英文网页，按 <kbd data-translate-key>Alt + G</kbd>，或点击扩展图标，选择「翻译本页」。</p>
+            <p class="field-help">以后可以从扩展弹窗打开设置，调整词表、外观和快捷键。</p>
+          </div>
+          <article class="sheet">
+            <img class="coast" src="../assets/lighthouse.webp" alt="" width="1314" height="438">
+            <dl class="summary">
+              <div><dt>翻译方式</dt><dd id="summary-mode"></dd></div>
+              <div><dt>基础词表</dt><dd id="summary-list"></dd></div>
+              <div><dt>翻译开关</dt><dd><kbd data-translate-key>Alt + G</kbd></dd></div>
+            </dl>
+          </article>
+        </section>
 
-      <section class="onboarding-step finish-step" data-step="finish" aria-labelledby="finish-heading" hidden>
-        <div class="step-copy">
-          <p class="document-label">完成</p>
-          <h1 id="finish-heading">设置完成</h1>
-          <p>翻译方式已设置。打开英文网页，点击扩展图标，再点击“翻译本页”即可显示中文释义。Anki 可以稍后在设置中配置。</p>
-        </div>
-      </section>
-
-      <footer class="onboarding-footer">
-        <span id="progress" role="status" aria-live="polite">1 / 8</span>
-        <div class="footer-actions">
-          <button id="back" class="secondary-action" type="button" hidden>返回</button>
-          <button id="skip-anki" class="secondary-action" type="button" hidden>跳过 Anki</button>
-          <button id="continue" class="primary-action" type="button" data-action="next">继续</button>
-        </div>
-      </footer>
+        <footer class="onboarding-footer">
+          <span id="progress" role="status" aria-live="polite">1 / 8</span>
+          <div class="footer-actions">
+            <button id="back" class="text-action" type="button" hidden>返回</button>
+            <button id="skip-anki" class="secondary-action" type="button" hidden>跳过 Anki</button>
+            <button id="quick-start" class="secondary-action" type="button" disabled>直接开始阅读</button>
+            <button id="continue" class="primary-action" type="button" data-action="next">逐步设置</button>
+          </div>
+        </footer>
       </form>
     </main>
     <script type="module" src="../onboarding.js"></script>
