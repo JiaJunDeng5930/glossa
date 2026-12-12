@@ -187,9 +187,13 @@ test("options refreshes external Anki choices before a later non-Anki save", asy
   await page.locator("input[name=learningWindowDays]").fill("0");
   await expect(page.locator("#status")).toHaveText("加入 Anki 后继续显示释义（天）：请输入不小于 1 的数字。");
 
-  const external = {
+  await page.locator("textarea[name=ankiPrompt]").fill("A second local edit.");
+  const external: GlossaSettings = {
     ...DEFAULT_SETTINGS,
     learningWindowDays: 7,
+    translateShortcutKey: "Alt+J",
+    knownWordList: "gre",
+    autoTranslateEnabled: true,
     prompts: { ...DEFAULT_SETTINGS.prompts, gloss: "Replace the prompt." },
     anki: { ...DEFAULT_SETTINGS.anki, deck: "External deck", modelName: "External model" }
   };
@@ -207,6 +211,11 @@ test("options refreshes external Anki choices before a later non-Anki save", asy
   await expect(page.locator("select[name=ankiDeck]")).toHaveValue("External deck");
   await expect(page.locator("select[name=ankiModelName]")).toHaveValue("External model");
   await expect(page.locator("textarea[name=glossPrompt]")).toHaveValue("Keep the local prompt.");
+  await expect(page.locator("textarea[name=ankiPrompt]")).toHaveValue("A second local edit.");
+  await expect(page.locator("input[name=learningWindowDays]")).toHaveValue("0");
+  await expect(page.locator("select[name=knownWordList]")).toHaveValue("gre");
+  await expect(page.locator("#translate-shortcut-capture")).toHaveText("Alt+J");
+  await expect(page.locator("input[name=autoTranslateEnabled]")).toBeChecked();
 
   await page.locator("input[name=learningWindowDays]").fill("8");
   await page.locator("#save-settings").click();
@@ -215,7 +224,7 @@ test("options refreshes external Anki choices before a later non-Anki save", asy
     const requests = (Reflect.get(window, "__glossaUiFixture") as { requests: Array<{ type: string; payload: unknown }> }).requests;
     return requests.filter((request) => request.type === "settings.patch").at(-1)?.payload as { patch: Record<string, unknown> };
   });
-  expect(patch.patch).toEqual({ learningWindowDays: 8, prompts: { gloss: "Keep the local prompt." } });
+  expect(patch.patch).toEqual({ learningWindowDays: 8, prompts: { gloss: "Keep the local prompt.", ankiCard: "A second local edit." } });
 });
 
 test("options refreshes Anki through a real click after the endpoint changes", async ({ page }) => {
@@ -534,4 +543,63 @@ test("shortcut cancellation, preview contrast and cache feedback stay local to t
   await expect(page.locator("#status")).toContainText("未保存");
   await page.locator("#reset-appearance").click();
   await expect(page.locator("#contrast-status")).toBeEmpty();
+});
+
+test("an old background read cannot overwrite the latest shortcut or selection after a save", async ({ page }) => {
+  await loadOptions(page);
+  await page.evaluate(settings => {
+    const fixture = Reflect.get(window, "__glossaUiFixture") as { emitSettings(next: GlossaSettings): void };
+    const runtime = Reflect.get(window, "chrome").runtime;
+    const send = runtime.sendMessage;
+    Reflect.set(runtime, "sendMessage", (request: { type: string }, callback: (response: unknown) => void) => {
+      if (request.type !== "settings.get") return send(request, callback);
+      runtime.sendMessage = send;
+      send(request, (response: unknown) => {
+        const snapshot = structuredClone(response);
+        Reflect.set(window, "releaseSlowSettings", () => callback(snapshot));
+      });
+    });
+    fixture.emitSettings({ ...settings, knownWordList: "gre", translateShortcutKey: "Alt+R" });
+    fixture.emitSettings({ ...settings, knownWordList: "toefl", translateShortcutKey: "Alt+T" });
+  }, DEFAULT_SETTINGS);
+  await expect(page.locator("select[name=knownWordList]")).toHaveValue("toefl");
+  await page.locator("input[name=learningWindowDays]").fill("9");
+  await page.locator("#save-settings").click();
+  await expect(page.locator("#status")).toHaveText("已保存");
+  await page.evaluate(() => (Reflect.get(window, "releaseSlowSettings") as () => void)());
+  await expect(page.locator("select[name=knownWordList]")).toHaveValue("toefl");
+  await expect(page.locator("#translate-shortcut-capture")).toHaveText("Alt+T");
+  await expect(page.locator("input[name=learningWindowDays]")).toHaveValue("9");
+});
+
+test("settings changed during a save are reread without dropping a later incomplete edit", async ({ page }) => {
+  await loadOptionsHtml(page);
+  await installUiRuntime(page, { deferredTypes: ["settings.patch"] });
+  await page.addScriptTag({ path: resolve("dist/options.js"), type: "module" });
+  await page.locator("[name=learningWindowDays]").fill("10");
+  await page.locator("#save-settings").click();
+  await page.locator("[name=glossFontSize]").fill("0");
+  await page.evaluate(settings => {
+    const fixture = Reflect.get(window, "__glossaUiFixture") as {
+      emitSettings(next: GlossaSettings): void;
+      release(type: string): void;
+      setDeferred(type: string, state: boolean): void;
+    };
+    fixture.emitSettings({ ...settings, knownWordList: "cet6" });
+    fixture.release("settings.patch");
+    fixture.setDeferred("settings.patch", false);
+  }, DEFAULT_SETTINGS);
+  await expect(page.locator("#save-settings")).toHaveAttribute("data-state", "error");
+  await expect(page.locator("[name=knownWordList]")).toHaveValue("cet6");
+  await expect(page.locator("[name=learningWindowDays]")).toHaveValue("10");
+  await expect(page.locator("[name=glossFontSize]")).toHaveValue("0");
+  await page.locator("[name=glossFontSize]").fill("17");
+  await page.locator("#save-settings").click();
+  await expect(page.locator("#status")).toHaveText("已保存");
+  const messages = await page.evaluate(() =>
+    (Reflect.get(window, "__glossaUiFixture") as { requests: { type: string; payload: unknown }[] }).requests);
+  expect(messages.filter(message => message.type === "settings.patch").map(message => message.payload)).toEqual([
+    { patch: { learningWindowDays: 10 } },
+    { patch: { appearance: { fontSize: 17 } } }
+  ]);
 });
