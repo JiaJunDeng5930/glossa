@@ -508,7 +508,7 @@ function setStatus(value: string, state: "dirty" | "pending" | "success" | "erro
 
 type SettingsSaveState = "clean" | "dirty" | "saving" | "error";
 function setSaveState(state: SettingsSaveState): void {
-  const labels: Record<SettingsSaveState, string> = { clean: "保存设置", dirty: "保存设置", saving: "保存中…", error: "重试保存" };
+  const labels: Record<SettingsSaveState, string> = { clean: "保存设置", dirty: "保存设置", saving: "保存中…", error: formValidationError ? "查看问题" : "重试保存" };
   saveButton.dataset.state = state;
   saveButton.disabled = settingsLoadState !== "ready" || state === "saving";
   saveLabel.textContent = labels[state];

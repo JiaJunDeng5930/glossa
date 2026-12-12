@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { resolve } from "node:path";
 import { readFile } from "node:fs/promises";
 
+import { launchExtensionFixture } from "../helpers/extensionFixture";
 import { installUiRuntime, loadUiPage } from "../helpers/uiPage";
 import { DEFAULT_SETTINGS, type GlossaSettings } from "../../src/shared/types";
 
@@ -602,4 +603,157 @@ test("settings changed during a save are reread without dropping a later incompl
     { patch: { learningWindowDays: 10 } },
     { patch: { appearance: { fontSize: 17 } } }
   ]);
+});
+
+test("a vocabulary edit keeps the reading position and focus without transferring the whole dictionary again", async ({ page }) => {
+  const records = Array.from({ length: 120 }, (_, i) => {
+    const lemma = "sail" + String.fromCharCode(97 + Math.floor(i / 26), 97 + i % 26);
+    return { key: "en:" + lemma, lang: "en", lemma, surface: lemma, state: "known" as const };
+  });
+  await page.setViewportSize({ width: 980, height: 710 });
+  await loadOptionsHtml(page);
+  await installUiRuntime(page, { knownRecords: records });
+  await page.addScriptTag({ path: resolve("dist/options.js"), type: "module" });
+  await page.locator("#open-known-words").click();
+  const list = page.locator("#known-words-list");
+  await page.locator("#words-next").click();
+  const target = list.locator("button").nth(23);
+  await target.evaluate(button => button.scrollIntoView({ block: "center" }));
+  const before = await list.evaluate(node => node.scrollTop);
+  expect(before).toBeGreaterThan(400);
+  await target.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#known-words-status")).toHaveText("已移除");
+  await expect(list.locator("button").nth(23)).toHaveAttribute("data-word", records[64]!.lemma);
+  await expect(list.locator("button").nth(23)).toBeFocused();
+  expect(await list.evaluate(node => node.scrollTop)).toBe(before);
+  const input = page.locator("#known-word-input");
+  await input.fill("driftwood");
+  await page.locator("#add-known-word").click();
+  await expect(page.locator("#known-words-status")).toHaveText("已添加");
+  await expect(input).toBeFocused();
+  await page.locator("#known-words-search").fill("drift");
+  await expect(list.locator("[role=listitem]")).toHaveCount(1);
+  const requests = await page.evaluate(() => (Reflect.get(window, "__glossaUiFixture") as { requests: { type: string }[] }).requests);
+  expect(requests.filter(request => request.type === "known.words.list")).toHaveLength(1);
+});
+
+test("the first-letter filter reaches Z on wide, small and short windows with no horizontal scrolling", async ({ page }) => {
+  const records = [..."abcdefghijklmnopqrstuvwxyz"].map(letter => ({
+    key: "en:" + letter + "word", lemma: letter + "word", surface: letter + "word", lang: "en", state: "known" as const
+  }));
+  await loadOptionsHtml(page);
+  await installUiRuntime(page, { knownRecords: records });
+  await page.addScriptTag({ path: resolve("dist/options.js"), type: "module" });
+  await page.locator("#open-known-words").click();
+  const letters = page.locator("#known-words-nav");
+  const compact = page.locator("#known-words-initial");
+  const rows = page.locator("#known-words-list [role=listitem]");
+  await expect(letters).toBeVisible();
+  expect(await letters.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await letters.getByRole("button", { name: "全部" }).focus();
+  await page.keyboard.press("End");
+  await expect(letters.getByRole("button", { name: "Z" })).toBeFocused();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("zword");
+  for (const [width, height] of [[320, 568], [390, 844], [680, 380]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(compact).toHaveValue("z");
+    await compact.selectOption("");
+    await expect(rows).toHaveCount(26);
+    await compact.selectOption("z");
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText("zword");
+    await expect(page.locator("#known-words-dialog")).toBeInViewport({ ratio: 1 });
+    await expect(page.locator("#add-known-word")).toBeInViewport({ ratio: 1 });
+  }
+});
+
+test("an invalid duration stays readable beside the field and the header can bring it back into view", async ({ page }) => {
+  await loadOptions(page);
+  for (const [width, height] of [[1440, 900], [810, 580], [680, 380], [320, 568]] as const) {
+    await page.setViewportSize({ width, height });
+    for (const name of ["learningWindowDays", "glossCacheTtlHours"]) {
+      const control = page.locator("input[name=" + name + "]");
+      const valid = await control.inputValue();
+      await control.fill("-1");
+      await expect(control).toHaveAttribute("aria-invalid", "true");
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await page.getByRole("button", { name: "查看问题" }).click();
+      await expect(control).toBeFocused();
+      await expect(page.locator("#settings-field-error")).toBeInViewport({ ratio: 1 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await control.fill(valid);
+    }
+  }
+});
+
+test("a failed vocabulary read cannot leave an editable, apparently empty dictionary", async ({ page }) => {
+  await loadOptionsHtml(page);
+  const known = { key: "en:beam", lang: "en", lemma: "beam", surface: "beam", state: "known" as const };
+  await installUiRuntime(page, { knownRecords: [known], failOnceTypes: ["known.words.list", "known.words.remove"] });
+  await page.addScriptTag({ path: resolve("dist/options.js"), type: "module" });
+  await page.locator("#open-known-words").click();
+  await expect(page.locator("#known-words-status")).toHaveAttribute("data-state", "error");
+  await expect(page.locator("#add-known-word")).toBeDisabled();
+  await page.locator("#words-retry").click();
+  await expect(page.locator("#known-words-search")).toBeFocused();
+  const remove = page.getByRole("button", { name: "移除 beam" });
+  await remove.click();
+  await expect(page.locator("#known-words-status")).toHaveAttribute("data-state", "error");
+  await expect(remove).toBeFocused();
+  await expect(page.locator("#known-words-summary")).toContainText("1 个");
+  await remove.click();
+  await expect(page.locator("#known-words-status")).toHaveText("已移除");
+  await expect(page.locator("#known-words-list [role=listitem]")).toHaveCount(0);
+});
+
+test("two extension settings windows retain unfinished entries while showing committed changes from one another", async () => {
+  const fixture = await launchExtensionFixture();
+  try {
+    const open = async () => {
+      const page = await fixture.context.newPage();
+      await page.goto(fixture.extensionOrigin + "/options/options.html");
+      await expect(page.locator("#settings-form")).toHaveJSProperty("inert", false);
+      return page;
+    };
+    const first = await open();
+    const second = await open();
+    await first.bringToFront();
+    await first.locator("[name=glossFontSize]").fill("19");
+    await first.locator("[name=learningWindowDays]").fill("0");
+    await second.bringToFront();
+    await second.locator("[name=knownWordList]").selectOption("gre");
+    await second.locator("#save-settings").click();
+    await expect(second.locator("#status")).toHaveText("已保存");
+    await first.bringToFront();
+    await expect(first.locator("[name=knownWordList]")).toHaveValue("gre");
+    await expect(first.locator("[name=learningWindowDays]")).toHaveValue("0");
+    await expect(first.locator("[name=glossFontSize]")).toHaveValue("19");
+    await first.locator("[name=learningWindowDays]").fill("13");
+    await first.locator("#save-settings").click();
+    await expect(second.locator("[name=glossFontSize]")).toHaveValue("19");
+    await expect(second.locator("[name=learningWindowDays]")).toHaveValue("13");
+    await expect(second.locator("[name=knownWordList]")).toHaveValue("gre");
+
+    await first.locator("#open-known-words").click();
+    await first.locator("#known-word-input").fill("beam");
+    await first.locator("#add-known-word").click();
+    await expect(first.locator("#known-words-status")).toHaveText("已添加");
+    await first.locator("#known-words-search").fill("emb");
+    await first.locator("#known-word-input").fill("light");
+    await second.bringToFront();
+    await expect(second.locator("#known-words-summary")).toContainText("1 个");
+    await second.locator("#open-known-words").click();
+    await second.locator("#known-word-input").fill("ember");
+    await second.locator("#add-known-word").click();
+    await expect(second.locator("#known-words-status")).toHaveText("已添加");
+    await first.bringToFront();
+    await expect(first.locator(".known-word-row")).toHaveCount(1);
+    await expect(first.locator(".known-word-row")).toContainText("ember");
+    await expect(first.locator("#known-word-input")).toHaveValue("light");
+    expect(fixture.http.requests).toEqual({ glossRequests: [], ankiCardRequests: [], ankiRequests: [] });
+  } finally {
+    await fixture.close();
+  }
 });
