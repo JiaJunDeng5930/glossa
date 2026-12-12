@@ -221,3 +221,72 @@ test("a fresh install reads offline, opens alternate senses and creates one orig
     await fixture.close();
   }
 });
+
+test("a hold and click can add words from a flex row or a control without turning them into new layout items", async () => {
+  const fixture = await launchExtensionFixture();
+  try {
+    const { context, extensionOrigin, http } = fixture;
+    const extensionPage = await openExtensionOriginPage(context, extensionOrigin);
+    await sendExtensionMessage(extensionPage, createOptionsMessage("settings.patch", { patch: {
+      anki: { endpoint: http.ankiEndpoint }
+    } }));
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 320, height: 520 });
+    await page.goto(http.pageUrl);
+    await expect(page.locator("#glossa-overlay")).toBeAttached();
+    const row = page.locator("main");
+    await row.evaluate(main => {
+      main.style.cssText = "margin:0;width:100%;display:flex;font:18px/1.5 Georgia;gap:16px";
+      const button = document.createElement("button");
+      button.textContent = "harbor";
+      button.onclick = () => button.toggleAttribute("data-clicked");
+      main.replaceChildren("A crane flies.", button);
+      const title = document.createElement("p");
+      title.style.cssText = "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:180px;font:16px Georgia";
+      title.textContent = "glossanotarealword in a long title";
+      main.after(title);
+    });
+    const original = await row.evaluate(main => main.innerHTML);
+    const button = row.locator("button");
+    const initial = await button.boundingBox();
+    const holdClick = async (selector: string, from: number, to: number) => {
+      const point = await page.locator(selector).evaluate((node, offsets) => {
+        const range = document.createRange();
+        range.setStart(node.firstChild!, offsets.from);
+        range.setEnd(node.firstChild!, offsets.to);
+        const rect = range.getBoundingClientRect();
+        return [rect.x + rect.width / 2, rect.y + rect.height / 2] as const;
+      }, { from, to });
+      await page.keyboard.down("Alt");
+      try { await page.mouse.click(...point); }
+      finally { await page.keyboard.up("Alt"); }
+    };
+    const status = page.locator("#glossa-overlay").getByRole("status");
+    await holdClick("main", 2, 7);
+    await expect(status).toContainText(/crane.*已加入 Anki/);
+    expect(await row.evaluate(main => main.innerHTML)).toBe(original);
+    expect(await button.boundingBox()).toEqual(initial);
+    await holdClick("main", 2, 7);
+    const duplicate = page.getByRole("dialog", { name: "再次加入 Anki" });
+    await expect(duplicate).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(duplicate).toHaveCount(0);
+    await expect(status).not.toContainText("crane");
+    await holdClick("main button", 0, 6);
+    await expect(status).toContainText(/harbor.*已加入 Anki/);
+    expect(await row.evaluate(main => main.innerHTML)).toBe(original);
+    await button.click();
+    await expect(button).toHaveAttribute("data-clicked");
+    await holdClick("main + p", 0, 15);
+    await expect(status).toContainText("词典中没有这个词的释义");
+    await expect(page.locator("glossa-word")).toHaveCount(0);
+    const statusBox = (await status.boundingBox())!;
+    expect(statusBox.x).toBeGreaterThanOrEqual(0);
+    expect(statusBox.x + statusBox.width).toBeLessThanOrEqual(320);
+    expect(addNoteRequests(http.requests.ankiRequests)).toHaveLength(2);
+    await page.evaluate(() => history.pushState({}, "", "/next"));
+    await expect(status).toHaveText("");
+  } finally {
+    await fixture.close();
+  }
+});

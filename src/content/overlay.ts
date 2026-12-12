@@ -1,3 +1,5 @@
+import { cardNoticeStyle, createCardNotices } from "./cardNotices";
+import { isReadableText } from "./readability";
 import { applyAppearance, createInlineWord, showInlineLabel, type InlineWord } from "./inlineWord";
 import { createInlineStyles } from "./inlineStyles";
 import { createDuplicateCardPrompt, duplicatePromptStyle } from "./duplicateCardPrompt";
@@ -107,7 +109,7 @@ export function createGlossOverlay(
       transform: translateY(0);
     }
   `;
-  style.textContent += popoverStyle + duplicatePromptStyle + `
+  style.textContent += popoverStyle + duplicatePromptStyle + cardNoticeStyle + `
     @media print {
       :host { display: none !important; }
     }
@@ -125,6 +127,7 @@ export function createGlossOverlay(
   const selectionNote = doc.createElement("div");
   selectionNote.className = "selection-note";
   selectionNote.dataset.glossaOwned = "1";
+  selectionNote.setAttribute("aria-hidden", "true");
   selectionNote.textContent = "点击单词，加入 Anki";
   if (doc.defaultView?.CSSStyleSheet?.prototype.replaceSync && "adoptedStyleSheets" in shadow) {
     const sheet = new doc.defaultView.CSSStyleSheet();
@@ -135,6 +138,7 @@ export function createGlossOverlay(
   }
   shadow.append(veil, selectionNote);
   const duplicateCard = createDuplicateCardPrompt(shadow);
+  const notices = createCardNotices(shadow);
   doc.documentElement.append(host);
   const rendered = new Map<string, RenderedOccurrence>();
   let expandedGloss: { record: RenderedOccurrence; popover: OpenGloss } | undefined;
@@ -215,6 +219,7 @@ export function createGlossOverlay(
   const installStyle = createInlineStyles(doc);
 
   function prune(): number {
+    notices.prune();
     let count = 0;
     for (const [id, record] of rendered) {
       if (record.wrapper.isConnected && registry.valid(record.token)) continue;
@@ -312,7 +317,7 @@ export function createGlossOverlay(
   }
   return {
     duplicateCard,
-    get hasWords() { return rendered.size > 0; },
+    get hasWords() { return rendered.size > 0 || notices.active; },
     applyTokenOutcome(token, outcome, version) {
       if (!token) return { result: "skipped", reason: "missing-token" };
       if (token.scanVersion !== version) return { result: "skipped", reason: "stale-scan" };
@@ -334,12 +339,23 @@ export function createGlossOverlay(
     },
     applyCardFeedback(input) {
       const existing = rendered.get(input.tokenId);
+      notices.remove(input.tokenId);
       globalThis.clearTimeout(existing?.successTimer);
       if (input.feedback === "card-cancelled") return existing ? commit(existing, existing.gloss, { status: "none" }) : { result: "skipped", reason: "missing-token" };
       const token = input.token ?? registry.token(input.tokenId);
       if (!token) return { result: "skipped", reason: "missing-token" };
       if (!registry.token(token.id)) registry.register(token);
       if (!registry.valid(token)) return { result: "skipped", reason: "changed-text" };
+      if (!existing && token.readingPolicy === "selection") {
+        const location = registry.locate(token);
+        if (location && !isReadableText(location.node, "automatic")) {
+          notices.show(token, input.feedback, input.message);
+          return { result: "rendered" };
+        }
+      }
+      if (input.feedback === "card-error" || input.feedback === "card-unknown") {
+        notices.show(token, input.feedback, input.message);
+      }
       const record = existing ?? ensure(token);
       if (!record) return { result: "skipped", reason: "invisible-range" };
       const result = commit(record, record.gloss, { status: input.feedback, ...(input.message ? { message: input.message } : {}) });
@@ -354,11 +370,16 @@ export function createGlossOverlay(
       }
       return !existing && result.result === "updated" ? { result: "rendered" } : result;
     },
-    setSelectionMode(active) { registry.mutate(() => { if (active) host.dataset.glossaSelecting = "true"; else delete host.dataset.glossaSelecting; }); },
+    setSelectionMode(active) {
+      selectionNote.setAttribute("aria-hidden", String(!active));
+      if (active) host.dataset.glossaSelecting = "true";
+      else delete host.dataset.glossaSelecting;
+    },
     setAppearance(next) { appearance = next; registry.mutate(() => { applyAppearance(host, next); for (const record of rendered.values()) { applyAppearance(record.wrapper, next); scheduleGlossExpansion(record); } }); },
     markStalePendingAsError(ids, message) { for (const id of ids) { const record = rendered.get(id); if (record?.gloss.status === "pending" && registry.valid(record.token)) commit(record, { status: "error", message }, record.feedback); } },
     clear() {
       duplicateCard.cancel();
+      notices.clear();
       closeExpandedGloss();
       labelResizeObserver?.disconnect();
       if (expansionCheckFrame !== undefined) doc.defaultView?.cancelAnimationFrame(expansionCheckFrame);
