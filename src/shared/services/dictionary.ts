@@ -1,4 +1,4 @@
-import manifest from "../../../assets/dictionaries/ecdict/manifest.json" with { type: "json" };
+import { id, version, partitions } from "./dictionaryCatalog";
 import { createDiagnosticError, diagnosticErrorFrom } from "../errors";
 
 export interface DictionarySense {
@@ -15,12 +15,12 @@ export interface Dictionary {
   >;
 }
 
-export const dictionaryIdentity = Object.freeze({ id: manifest.id, version: manifest.version });
+export const dictionaryIdentity = Object.freeze({ id, version });
 
 type DictionaryEntry = [translations: string[], bases: string[]];
 type DictionaryPartition = Record<string, DictionaryEntry>;
 const dictionaryAssetRoot = "assets/dictionaries/ecdict/";
-const maximumLoadedPartitions = 4;
+const maximumLoadedEntries = 32_768;
 const partOfSpeechPattern = /^((?:(?:adj|adv|pron|prep|conj|interj|int|num|art|aux|abbr|modal|linkv|vbl|pref|suff|symb|vt|vi|n|v|a|pl)\.\s*(?:(?:\/|&|,|，|and)\s*)?)+)/i;
 
 export function createDictionary(): Dictionary {
@@ -34,6 +34,8 @@ export class EcdictDictionary implements Dictionary {
   private readonly assetUrl: (path: string) => string;
   private readonly loaded = new Map<string, DictionaryPartition>();
   private readonly loading = new Map<string, Promise<DictionaryPartition>>();
+  private readonly ranges = Object.keys(partitions).sort();
+  private loadedEntries = 0;
 
   constructor(options: { fetchImpl?: typeof fetch; assetUrl?: (path: string) => string } = {}) {
     this.fetchImpl = options.fetchImpl ?? fetch;
@@ -52,7 +54,7 @@ export class EcdictDictionary implements Dictionary {
       const headword = pending.shift()!;
       if (visited.has(headword) || !/^[a-z]+(?:[-'][a-z]+)*$/.test(headword)) continue;
       visited.add(headword);
-      const partition = await abortable(this.loadPartition(headword[0]!), signal);
+      const partition = await abortable(this.loadPartition(this.rangeFor(headword)), signal);
       if (!Object.hasOwn(partition, headword)) continue;
       const [translations, bases] = partition[headword]!;
       for (const [translationIndex, translation] of translations.entries()) {
@@ -65,42 +67,58 @@ export class EcdictDictionary implements Dictionary {
     return senses.length > 0 ? { kind: "found", senses } : { kind: "missing" };
   }
 
-  private loadPartition(initial: string): Promise<DictionaryPartition> {
-    const loaded = this.loaded.get(initial);
+  private rangeFor(word: string): string {
+    let lo = 0;
+    let hi = this.ranges.length;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this.ranges[mid]! <= word) lo = mid;
+      else hi = mid;
+    }
+    return this.ranges[lo]!;
+  }
+
+  private loadPartition(lower: string): Promise<DictionaryPartition> {
+    const loaded = this.loaded.get(lower);
     if (loaded) {
-      this.loaded.delete(initial);
-      this.loaded.set(initial, loaded);
+      this.loaded.delete(lower);
+      this.loaded.set(lower, loaded);
       return Promise.resolve(loaded);
     }
-    const loading = this.loading.get(initial);
+    const loading = this.loading.get(lower);
     if (loading) return loading;
-    const promise = this.readPartition(initial).then((partition) => {
-      this.loaded.set(initial, partition);
-      while (this.loaded.size > maximumLoadedPartitions) this.loaded.delete(this.loaded.keys().next().value!);
+    const promise = this.readPartition(lower).then((partition) => {
+      this.loaded.set(lower, partition);
+      this.loadedEntries += partitions[lower]!.entries;
+      while (this.loaded.size > 1 && this.loadedEntries > maximumLoadedEntries) {
+        const oldest = this.loaded.keys().next().value!;
+        this.loaded.delete(oldest);
+        this.loadedEntries -= partitions[oldest]!.entries;
+      }
       return partition;
-    }).finally(() => this.loading.delete(initial));
-    this.loading.set(initial, promise);
+    }).finally(() => this.loading.delete(lower));
+    this.loading.set(lower, promise);
     return promise;
   }
 
-  private async readPartition(initial: string): Promise<DictionaryPartition> {
+  private async readPartition(lower: string): Promise<DictionaryPartition> {
     try {
-      const metadata = manifest.partitions[initial as keyof typeof manifest.partitions];
-      if (!metadata) throw new Error(`Unknown ECDICT partition: ${initial}`);
+      const metadata = partitions[lower];
+      if (!metadata) throw new Error(`Unknown ECDICT partition: ${lower}`);
       // A lookup owns cancellation; the shared local load remains usable by other lookups.
       const fetchImpl = this.fetchImpl;
       const response = await fetchImpl(this.assetUrl(`${dictionaryAssetRoot}${metadata.file}`));
       if (!response.ok || !response.body) {
-        throw createDiagnosticError("service-error", `ECDICT asset load failed: ${initial} (HTTP ${response.status})`, { service: "dictionary", status: response.status });
+        throw createDiagnosticError("service-error", `ECDICT asset load failed: ${lower} (HTTP ${response.status})`, { service: "dictionary", status: response.status });
       }
       const text = await new Response(response.body.pipeThrough(new DecompressionStream("gzip"))).text();
       const value: unknown = JSON.parse(text);
-      if (!isDictionaryPartition(value, initial, metadata.entries)) {
-        throw createDiagnosticError("invalid-response", `ECDICT asset data is invalid: ${initial}`, { service: "dictionary" });
+      if (!isDictionaryPartition(value, lower[0]!, metadata.entries)) {
+        throw createDiagnosticError("invalid-response", `ECDICT asset data is invalid: ${lower}`, { service: "dictionary" });
       }
       return value;
     } catch (error) {
-      throw diagnosticErrorFrom(error, { reason: "invalid-response", message: `ECDICT asset could not be read: ${initial}`, service: "dictionary" });
+      throw diagnosticErrorFrom(error, { reason: "invalid-response", message: `ECDICT asset could not be read: ${lower}`, service: "dictionary" });
     }
   }
 }
