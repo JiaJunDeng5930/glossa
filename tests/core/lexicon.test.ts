@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { KNOWN_WORD_LISTS, createKnownWordSet } from "../../src/core/lexicon";
+import { KNOWN_WORD_LISTS, createKnownWordSet, fetchKnownWordList, loadKnownWords } from "../../src/core/lexicon";
 
 describe("known-word lists", () => {
   it("exposes curriculum, exam and frequency filters", () => {
@@ -71,3 +71,37 @@ async function readWords(path: string): Promise<Set<string>> {
 function isSubset(subset: ReadonlySet<string>, superset: ReadonlySet<string>): boolean {
   return Array.from(subset).every((word) => superset.has(word));
 }
+
+describe("packaged word-list reads", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("bounds a hung response body, closes the request and accepts only the backup", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("chrome", { runtime: { getURL: (path: string) => path } });
+    let finish!: (text: string) => void;
+    const stalled = new Promise<string>(resolve => { finish = resolve; });
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => ({ ok: true, text: () => stalled }));
+    vi.stubGlobal("fetch", fetch);
+    const recover = vi.fn(async () => "They\nhas");
+    const pending = loadKnownWords("junior-high", recover);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(fetch.mock.calls[0]?.[1].signal?.aborted).toBe(true);
+    expect(recover).toHaveBeenCalledTimes(1);
+    finish("stale");
+    expect(await pending).toEqual(new Set(["they", "has"]));
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("never fetches a guessed list or accepts an empty package as a complete vocabulary", async () => {
+    const getURL = vi.fn((path: string) => path);
+    vi.stubGlobal("chrome", { runtime: { getURL } });
+    vi.stubGlobal("fetch", async () => new Response("  "));
+    await expect(fetchKnownWordList("../manifest.json" as never)).rejects.toThrow();
+    expect(getURL).not.toHaveBeenCalled();
+    await expect(fetchKnownWordList("gre")).rejects.toThrow();
+    expect(await loadKnownWords("cet4")).toEqual(createKnownWordSet());
+  });
+});

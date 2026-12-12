@@ -36,19 +36,40 @@ export function isKnownLemma(known: ReadonlySet<string>, value: string): boolean
   return known.has(normalizeLemma(value));
 }
 
-export async function loadKnownWords(listId: KnownWordListId): Promise<Set<string>> {
-  const runtime = globalThis.chrome?.runtime;
-  if (runtime?.getURL) {
-    try {
-      const list = KNOWN_WORD_LISTS.find((item) => item.id === listId) ?? KNOWN_WORD_LISTS[0];
-      const response = await fetch(runtime.getURL(list.file));
-      if (response.ok) {
-        const text = await response.text();
-        return createKnownWordSet(text.split(/\s+/).filter(Boolean));
-      }
-    } catch {
-      return createKnownWordSet();
-    }
+// Both the page and the worker resolve identifiers against the same packaged
+// files. Never accept a resource URL or path from a message.
+export async function fetchKnownWordList(listId: KnownWordListId, timeoutMs = 2_000): Promise<string> {
+  const list = KNOWN_WORD_LISTS.find(item => item.id === listId);
+  if (!list) throw new Error("Unknown word list");
+  const url = chrome.runtime.getURL(list.file);
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error("Word list read timed out"));
+        controller.abort();
+      }, timeoutMs);
+    });
+    const response = await Promise.race([fetch(url, { signal: controller.signal }), deadline]);
+    if (!response.ok) throw new Error("Word list unavailable");
+    const text = await Promise.race([response.text(), deadline]);
+    if (!text.trim()) throw new Error("Empty word list");
+    return text;
+  } finally {
+    clearTimeout(timer);
   }
-  return createKnownWordSet();
+}
+
+export async function loadKnownWords(
+  listId: KnownWordListId,
+  recover?: () => Promise<string | undefined>
+): Promise<Set<string>> {
+  let text: string | undefined;
+  try {
+    text = await fetchKnownWordList(listId, recover ? 500 : undefined);
+  } catch {
+    text = await recover?.();
+  }
+  return text ? createKnownWordSet(text.split(/\s+/).filter(Boolean)) : createKnownWordSet();
 }

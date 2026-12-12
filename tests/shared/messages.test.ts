@@ -12,7 +12,7 @@ import {
   validateGlossPortOutbound,
   validateRuntimeMessage
 } from "../../src/shared/messages";
-import { DEFAULT_SETTINGS } from "../../src/shared/types";
+import { DEFAULT_SETTINGS, KNOWN_WORD_LIST_IDS } from "../../src/shared/types";
 
 describe("extension message envelopes", () => {
   it("creates and validates content-to-background messages with request ids", () => {
@@ -26,6 +26,22 @@ describe("extension message envelopes", () => {
       target: "service-worker",
       payload: {}
     });
+  });
+
+  it("allows only packaged reading lists by identifier, never arbitrary resources", () => {
+    for (const listId of KNOWN_WORD_LIST_IDS) {
+      const request = createContentMessage("reading.wordList", { listId });
+      expect(validateRuntimeMessage(request)).toEqual(request);
+      const response = createBackgroundResponse(request, "reading.wordList.result", { text: "they\nhas" });
+      expect(validateBackgroundResponse(response, request)).toEqual(response);
+      expect(() => validateBackgroundResponse({ ...response, payload: { text: "  " } }, request)).toThrow();
+    }
+    const request = createContentMessage("reading.wordList", { listId: "cet4" });
+    expect(() => validateRuntimeMessage({ ...request, source: "options" })).toThrow();
+    for (const payload of [{}, { listId: null }, { listId: "../manifest.json" }, { listId: "https://example.org" },
+      { listId: "cet4", file: "manifest.json" }, { listId: ["cet4"] }]) {
+      expect(() => validateRuntimeMessage({ ...request, payload })).toThrow();
+    }
   });
 
   it("creates and validates options-to-background cache clear messages", () => {
