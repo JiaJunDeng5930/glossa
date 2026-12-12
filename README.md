@@ -1,162 +1,60 @@
-<div align="center">
-  <h1>Glossa</h1>
+# Glossa
 
-  <img src="./docs/images/reading-demo.png" alt="Glossa 网页翻译效果演示" width="920">
-</div>
+Glossa 在英文网页的生词上方标出中文，保留原句供你接着读。首次安装默认使用内置词典，断网也能查词和选义。需要复习时，可以把刚读到的句子做成 Anki 卡片。
 
-Glossa 是一个 Chrome 扩展，在英文网页的生词上方显示中文释义。首次安装默认使用本地词典，无需账号或 API 密钥。按 `Alt + G` 试读当前页面，按住 `Alt` 点击单词可将原句和释义加入 Anki。
+[在线试读](https://glossaai.pages.dev/) · [下载 Chrome 扩展](https://github.com/JiaJunDeng5930/glossa/releases/latest)
 
-## 安装
+![试读页上的英文原文与行间中文释义](./docs/images/reading-demo.png)
 
-1. 打开 [Glossa 最新 Release](https://github.com/JiaJunDeng5930/glossa/releases/latest)
-2. 下载发布页里的扩展安装包
-3. 解压安装包到本地目录
-4. 打开 Chrome 扩展管理页：`chrome://extensions/`
-5. 打开右上角「开发者模式」
-6. 点击「加载已解压的扩展程序」
-7. 选择解压后的 Glossa 目录
+## 开始阅读
 
-## 功能
+1. 在[最新发布页](https://github.com/JiaJunDeng5930/glossa/releases/latest)的 Assets 中下载 `glossa-extension-*.zip`，解压到一个长期保留的文件夹。
+2. 在桌面版 Chrome 地址栏输入 `chrome://extensions/`，开启「开发者模式」。点击「加载已解压的扩展程序」，选择包含 `manifest.json` 的文件夹。
+3. 打开一篇英文文章，已打开的页面先刷新一次。按 `Alt + G` 显示中文，再按一次回到原文。也可以点击工具栏里的 Glossa 图标，选择「翻译本页」。Mac 上用 `Option` 代替 `Alt`。
 
-- 在网页正文中识别英文单词，并在单词上方显示中文释义
-- 根据已知词表隐藏常见词和词典确认的常见变形。制卡后，学习期内的词即使很短或已在词表中，也能继续显示释义。
-- 支持初中、高中、CET-4、CET-6、TOEFL、GRE、COCA 20000 等词表
-- 支持为点击的单词创建 Anki 卡片
-- 通过缓存减少重复 AI 请求
-- 支持快捷键开启、关闭页面翻译
-- 支持自定义释义样式、AI 设置、Anki 设置和提示词
-- 可离线查阅多种词义，也可用普通 AI 或 Jev 结合上下文选义
+升级时，将新版本解压到原来的扩展目录，回到扩展管理页点击 Glossa 的重新加载按钮，然后刷新正在阅读的网页。请保留原有安装和路径，方便继续使用本机的设置和词汇记录。
 
-## 使用方法
+## 让标注适合自己
 
-### 翻译当前网页
+点一下中文标注，就能看完整释义。本地词典会参考词形和句子里的搭配为多义词排序。你可以给当前这处单词另选一个意思，段落中其他同形词的标注会保持原样。选「恢复自动」可以撤销这次选择。
 
-1. 点击 Chrome 工具栏里的 Glossa 图标
-2. 打开当前页翻译
-3. Glossa 会扫描当前页面可见文本
-4. 释义显示在生词上方。点击右下角带三角标记的释义可展开查看，按 `Esc` 关闭。关闭翻译即可恢复原文。
+习惯键盘操作时，按 `Tab` 进入标注，用 `←` 和 `→` 换词，按回车打开释义。用 `↑` 和 `↓` 选义，按回车确认。查看释义时，按一次 `Tab` 可到「加入 Anki」，按 `Esc` 关闭浮窗。
 
-### 使用快捷键
+在「阅读设置」里，你可以调整字体、字号、颜色、快捷键和自动翻译。选择初中、高中、CET-4、CET-6、TOEFL、GRE 或 COCA 20000 基础词表，Glossa 会跳过熟词及其常见变形。要重新查看读过的词，可以在「已掌握词汇」里搜索并移除它。基础词表仍然生效。
 
-在设置页配置翻译快捷键后，可以在网页中直接切换翻译状态。
+如果整页没有标注，请先确认已开启本页翻译，并将焦点移出输入框。浏览器限制扩展访问的页面、图片里的字和画布里的字无法直接标注。本地词典未收录的词保留原样。
 
-### 添加单词到 Anki
+## 把原句带到 Anki
 
-1. 按住设置的制卡快捷键并点击单词
-2. Glossa 会生成一张 Anki 卡片
-3. 卡片写入你配置的 Anki deck
-4. 遇到已经制过卡的单词时，页面右上角会出现确认提示
+先为桌面版 Anki 安装 [AnkiConnect](https://ankiweb.net/shared/info/2055492159)，重启并保持 Anki 打开。进入 Glossa 设置的「Anki」一节，测试连接并选择牌组。默认连接 `http://127.0.0.1:8765`，笔记类型需要包含 `Front` 和 `Back` 两个字段。
 
-## 配置
+按住 `Alt` 点击英文原词即可制卡，没有标注的词也可以。在本地词典模式下，卡片正面是加粗目标词的原句，背面是你选的词义或词典释义。制卡后的三天里，这个词会继续显示标注，天数可调。
 
-### 翻译模式
+同一个词再次制卡时，需要你确认。如果连接中断而无法确定写入结果，请先到 Anki 检查，Glossa 不会自动重试这次写入。
 
-**本地词典**使用扩展自带的 [ECDICT](https://github.com/skywind3000/ECDICT)，查词时不发送阅读内容。它根据词形和邻近词的语法线索排列常用义。点击标注可查看其他释义。未收录的词保留原样。按住制卡键点击单词时，扩展把标出该词的原句和词典释义发给你配置的 AnkiConnect。
+## 翻译方式与数据去向
 
-**普通 AI** 把包含生词的句子和目标位置发送到你配置的服务，按上下文生成释义。
+| 在设置里选择 | 阅读时如何处理原文 | 主动制卡时 |
+| --- | --- | --- |
+| 本地词典 | 在浏览器内查词，不向翻译服务发送原文 | 在本地组成卡片，提交到你配置的 AnkiConnect |
+| 普通 AI | 将包含生词的句子和目标位置发送给你配置的 AI 服务 | 普通 AI 根据原句和目标词生成卡片，再提交到 AnkiConnect |
+| 词典 + Jev | 多义词的句子、目标词和候选释义交给 [Jev Choice](https://docs.typesafe.ai/primitives/choice) 选义。单一释义直接使用本地结果 | 同样需要配置普通 AI 生成卡片 |
 
-**词典 + Jev** 把句子、目标单词和词典候选发送给 [Jev Choice](https://docs.typesafe.ai/primitives/choice)，显示它选中的词典释义。
+Jev 可以单独配置并测试连接。词典没有收录的词，只有在你启用回退选项后才会交给普通 AI 翻译。升级已有安装会保留已保存的翻译方式，可在「翻译方式」里切换为本地词典。
 
-Jev 有独立的 Endpoint、API Key、Model 和 Request timeout 设置。默认 Endpoint 为 `https://api.typesafe.ai/v1/systemone`，Model 为 `jev-latest`。选择此模式后可独立测试 Jev 连接，无须先接通普通模型。
+[官网试读](https://glossaai.pages.dev/#story)使用固定示例，不连接翻译服务，也不会写入你的 Anki。
 
-Jev 模式下，可选择在词典未收录时交给普通 AI 翻译。这个选项默认关闭。未命中且未启用回退或服务不可用时，单词旁会显示红叉。两种在线模式都通过普通 AI 生成 Anki 卡片。
+## 从源码运行
 
-### AI 设置
+使用 Node.js 26。在仓库根目录运行以下命令，然后在 Chrome 中加载生成的 `dist/` 文件夹。
 
-在设置页填写：
-
-- Provider
-- Endpoint
-- API Key
-- Reasoning effort
-- Request timeout
-- Gloss prompt
-- Anki card prompt
-
-支持的 Provider：
-
-- OpenAI Responses API
-- OpenAI Chat Completions API
-- OpenAI Completions API
-- Glossa Backend
-
-### Anki 设置
-
-在设置页填写：
-
-- AnkiConnect endpoint
-- Deck
-- Model name
-- Request timeout
-- Duplicate card prompt duration
-
-Anki model 需要包含 `Front` 和 `Back` 字段。
-
-### 已知词过滤
-
-选择适合自己的词表后，Glossa 会把这些单词视为已知词，页面中默认隐藏它们的释义。
-
-可选词表：
-
-- 初中
-- 高中
-- CET-4
-- CET-6
-- TOEFL
-- GRE
-- COCA 20000
-
-### 外观设置
-
-可以配置：
-
-- 中文释义颜色
-- 背景颜色
-- 透明度
-- 字体
-- 字号
-
-## 工作方式
-
-Glossa 在当前页面扫描可见文本，把候选单词交给后台服务。后台先查询缓存和词汇状态，再按需调用 AI；制卡请求通过 AnkiConnect 写入用户配置的 deck。
-
-## 常见问题
-
-### 页面没有出现释义
-
-确认当前页面翻译状态已开启，并检查已知词过滤设置。
-
-### AI 请求失败
-
-检查 Provider、Endpoint、API Key 和 Request timeout。
-
-### Anki 创建失败
-
-确认 Anki 已启动，AnkiConnect 已安装，并且 deck 与 model name 配置正确。
-
-### 重复单词提示
-
-这个提示表示该单词已经创建过卡片。确认后，Glossa 会继续创建一张新卡片。
-
-## 开发
-
-常用命令：
-
-```bash
-npm run typecheck
-npm run wordlists:check
-npm run dictionary:check
-npm run test
+```sh
+npm ci
 npm run build
-npm run test:e2e
-npm run preview:ui
-npm run verify
 ```
 
-运行 `npm run preview:ui` 后，打开 [试读页](http://127.0.0.1:4173/) 即可试用标注、切换深浅背景，再从页顶进入设置、弹窗或使用指南。预览加载构建后的扩展代码，使用本地词典。AI 连接和 Anki 写入由预览环境模拟，请勿填写真实密钥。词汇和制卡练习只影响这个本地预览站点。
+运行 `npm run preview:ui` 打开[本地试读页](http://127.0.0.1:4173/)。试读页使用构建后的扩展代码和内置词典，可切换深浅背景、试做卡片，并打开设置页、弹窗和使用指南。预览环境模拟 AI 和 Anki 服务，请勿填写真实密钥。
 
-后台、页面和引导的开发入口见各自的模块 README；跨模块的设计原因见 [ADR-0001](docs/adr/0001-async-ownership-and-contracts.md)。
+首次运行浏览器测试前，执行 `npm run e2e:bootstrap` 安装 Chromium。运行 `npm run verify` 依次检查类型、词表、单元与集成测试、构建产物、打包后的词典及浏览器行为。也可以单独运行 `npm run dictionary:check` 检查词典源数据，或用 `node scripts/check-packaged-dictionary.mjs <解压目录>` 检查下载包。
 
-## License
-
-待补充。
+跨模块的设计取舍见 [ADR-0001](docs/adr/0001-async-ownership-and-contracts.md)。词典来自 [ECDICT](https://github.com/skywind3000/ECDICT)，详见[词典许可](assets/dictionaries/ecdict/LICENSE)和[基础词表来源](assets/known-wordlists/sources.json)。
