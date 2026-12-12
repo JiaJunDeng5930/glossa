@@ -4,7 +4,7 @@ import { sendRuntimeRequest } from "../shared/runtimeClient";
 import { userMessageForError } from "../shared/userMessages";
 
 const DEFAULT_SHORTCUT_SETTINGS_FAILURE_MESSAGE = "无法读取快捷键设置";
-const STATE_PROBE_LIMIT_MS = 6_000;
+const PAGE_REQUEST_LIMIT_MS = 6_000;
 const RETRY_DELAYS = [65, 100, 160, 250, 400];
 const retryButton = document.querySelector<HTMLButtonElement>("#retry-page")!;
 const cardShortcutHint = document.querySelector<HTMLElement>("#card-shortcut-hint")!;
@@ -28,14 +28,38 @@ retryButton.addEventListener("click", () => void initializeTranslationState());
 translateButton.addEventListener("click", () => void toggleCurrentTab());
 optionsButton.addEventListener("click", () => chrome.runtime.openOptionsPage());
 
-async function initializeTranslationState(): Promise<void> {
+class PageTimeout extends Error {}
+
+async function beforeDeadline<T>(deadline: number, request: () => Promise<T>): Promise<T> {
+  const remaining = deadline - performance.now();
+  if (remaining <= 0) throw new PageTimeout();
+  let timer: number | undefined;
+  try {
+    return await Promise.race([
+      request(),
+      new Promise<never>((_, reject) => {
+        timer = window.setTimeout(() => reject(new PageTimeout()), remaining);
+      })
+    ]);
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+async function initializeTranslationState(recovery = ""): Promise<void> {
+  const deadline = performance.now() + PAGE_REQUEST_LIMIT_MS;
+  const restoreFocus = document.activeElement === retryButton;
+  currentTabId = undefined;
+  translateButton.disabled = true;
+  translateButton.hidden = false;
+  translateButtonLabel.textContent = "请稍候";
   setStatus("");
   retryButton.hidden = true;
   pageStateLabel.textContent = "正在检查网页…";
   pageStateMark.dataset.state = "checking";
   let loaded = false;
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const [tab] = await beforeDeadline(deadline, () => chrome.tabs.query({ active: true, currentWindow: true }));
     if (!tab?.id) {
       renderUnavailable();
       return;
@@ -45,7 +69,7 @@ async function initializeTranslationState(): Promise<void> {
       return;
     }
     loaded = tab.status === "complete";
-    const response = await probeTranslationState(tab.id, loaded);
+    const response = await probeTranslationState(tab.id, loaded, deadline);
     if (!isTranslationStateResponse(response)) {
       renderUnavailable(messageFromControlResponse(response));
       return;
@@ -53,25 +77,31 @@ async function initializeTranslationState(): Promise<void> {
     currentTabId = tab.id;
     translationEnabled = response.enabled;
     renderAvailableState();
-  } catch {
-    renderUnavailable(loaded ? "此页尚未加载 Glossa。刷新网页后再试，或换一篇英文网页。" : undefined);
+    setStatus(recovery);
+  } catch (error) {
+    if (error instanceof PageTimeout) renderUnavailable("请重新检查，或刷新网页后再试。", true, "连接超时");
+    else renderUnavailable(loaded ? "此页尚未加载 Glossa。刷新网页后再试，或换一篇英文网页。" : undefined);
+  } finally {
+    if (restoreFocus && document.activeElement === document.body) {
+      (retryButton.hidden ? translateButton : retryButton).focus();
+    }
   }
 }
 
-async function probeTranslationState(tabId: number, loaded: boolean): Promise<unknown> {
+async function probeTranslationState(tabId: number, loaded: boolean, deadline: number): Promise<unknown> {
   // A loading document may have no receiver yet. A booting receiver can also
   // fail to initialize, so both paths share a finite deadline.
-  const deadline = performance.now() + STATE_PROBE_LIMIT_MS;
   let attempt = 0;
   do {
     try {
-      const response = await chrome.tabs.sendMessage(tabId, { type: "glossa.getTranslationState" }, { frameId: 0 });
+      const response = await beforeDeadline(deadline, () =>
+        chrome.tabs.sendMessage(tabId, { type: "glossa.getTranslationState" }, { frameId: 0 }));
       if (!isTranslationBootingResponse(response)) return response;
     } catch (error) {
       if (!isReceiverStartupError(error) || (loaded && attempt >= RETRY_DELAYS.length)) throw error;
     }
     const delay = RETRY_DELAYS[Math.min(attempt++, RETRY_DELAYS.length - 1)]!;
-    await new Promise<void>(resolve => setTimeout(resolve, delay));
+    await new Promise<void>(resolve => setTimeout(resolve, Math.min(delay, deadline - performance.now())));
   } while (performance.now() < deadline);
   throw new Error("Translation state unavailable");
 }
@@ -82,38 +112,56 @@ function isReceiverStartupError(error: unknown): boolean {
 }
 
 async function toggleCurrentTab(): Promise<void> {
-  if (currentTabId === undefined) return;
+  if (currentTabId === undefined || translateButton.disabled) return;
+  const tabId = currentTabId;
+  const deadline = performance.now() + PAGE_REQUEST_LIMIT_MS;
   setStatus("");
   translateButton.disabled = true;
   translateButtonLabel.textContent = translationEnabled ? "正在停止…" : "正在开启…";
   try {
-    const response = await chrome.tabs.sendMessage(currentTabId, { type: "glossa.toggleTranslationState" }, { frameId: 0 });
+    const response = await beforeDeadline(deadline, () =>
+      chrome.tabs.sendMessage(tabId, { type: "glossa.toggleTranslationState" }, { frameId: 0 }));
     if (!isTranslationStateResponse(response)) {
       setStatus(messageFromControlResponse(response));
       renderAvailableState();
       return;
     }
     translationEnabled = response.enabled;
-    await chrome.tabs.sendMessage(currentTabId, { type: "glossa.setTranslationState", enabled: translationEnabled });
-    window.close();
+    renderAvailableState(true);
   } catch (error) {
+    // A lost reply does not tell us whether the click took effect. Never replay a toggle.
+    if (error instanceof PageTimeout || isReceiverStartupError(error)) {
+      await initializeTranslationState("未收到切换确认，已重新检查本页的翻译状态。");
+      return;
+    }
     setStatus(userMessageForError(diagnosticPayloadFrom(error, { reason: "runtime", message: "Translation toggle failed", service: "runtime" }), "runtime"));
     renderAvailableState();
+    return;
+  }
+
+  try {
+    // The main page owns its current state, including any newer keyboard action.
+    await beforeDeadline(deadline, () =>
+      chrome.tabs.sendMessage(tabId, { type: "glossa.setTranslationState", enabled: translationEnabled, childrenOnly: true }));
+    window.close();
+  } catch {
+    renderAvailableState();
+    setStatus("本页已切换，部分内嵌页面可能未同步。");
   }
 }
 
-function renderAvailableState(): void {
+function renderAvailableState(syncing = false): void {
   pageStateLabel.textContent = translationEnabled ? "翻译已开启" : "翻译已关闭";
   translateButton.hidden = false;
   translateButton.toggleAttribute("data-active", translationEnabled);
   pageStateMark.dataset.state = translationEnabled ? "active" : "available";
-  translateButtonLabel.textContent = translationEnabled ? "停止翻译" : "翻译本页";
-  translateButton.disabled = false;
+  translateButtonLabel.textContent = syncing ? "正在同步…" : translationEnabled ? "停止翻译" : "翻译本页";
+  translateButton.disabled = syncing;
 }
 
-function renderUnavailable(message = "这个页面不支持 Glossa 翻译", retryable = true): void {
+function renderUnavailable(message = "这个页面不支持 Glossa 翻译", retryable = true, label = "无法翻译此页面"): void {
   currentTabId = undefined;
-  pageStateLabel.textContent = "无法翻译此页面";
+  pageStateLabel.textContent = label;
   retryButton.hidden = !retryable;
   translateButton.hidden = true;
   pageStateMark.dataset.state = "unavailable";
@@ -134,30 +182,30 @@ async function renderReadingSettings(): Promise<void> {
   const mode = settings.translation.mode;
   modeLabel.textContent = mode === "dictionary" ? "本地词典" : mode === "llm" ? "普通 AI" : "词典 + Jev";
   renderShortcutHint(translateShortcutHint, settings.translateShortcutKey);
-  renderShortcutHint(cardShortcutHint, settings.shortcutKey);
+  renderShortcutHint(cardShortcutHint, settings.shortcutKey, true);
   document.getElementById("shortcuts")!.hidden = false;
 }
 
-function renderShortcutHint(container: HTMLElement, shortcut: string): void {
+function renderShortcutHint(container: HTMLElement, shortcut: string, card = false): void {
   const parts = shortcut.split("+").map(part => part.trim()).filter(Boolean);
-  container.replaceChildren(...shortcutNodes(parts));
-  container.setAttribute("aria-label", parts.join("+"));
-}
-
-function shortcutNodes(parts: string[]): Node[] {
-  const nodes: Node[] = [];
-  for (const [index, part] of parts.entries()) {
+  const keys = parts.join("+");
+  container.setAttribute("aria-label", card ? `按住 ${keys} 并点击单词` : keys);
+  container.replaceChildren(...parts.map((part, index) => {
+    const group = document.createElement("span");
+    group.className = "shortcut-part";
+    if (card && index === 0) group.append("按住");
     if (index > 0) {
       const separator = document.createElement("span");
       separator.className = "shortcut-separator";
       separator.textContent = "+";
-      nodes.push(separator);
+      group.append(separator);
     }
     const keycap = document.createElement("kbd");
     keycap.textContent = part;
-    nodes.push(keycap);
-  }
-  return nodes;
+    group.append(keycap);
+    if (card && index === parts.length - 1) group.append("并点击单词");
+    return group;
+  }));
 }
 
 function isTranslationStateResponse(value: unknown): value is { ok: true; enabled: boolean } {

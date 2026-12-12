@@ -163,7 +163,7 @@ describe("runtime state-machine contracts: content and UI", () => {
     });
     expect(sent[2]).toEqual({
       tabId: 11,
-      message: { type: "glossa.setTranslationState", enabled: true }
+      message: { type: "glossa.setTranslationState", enabled: true, childrenOnly: true }
     });
   });
 
