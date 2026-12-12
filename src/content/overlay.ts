@@ -1,3 +1,5 @@
+import { createInlineStyles } from "./inlineStyles";
+import { openGloss, popoverStyle, type OpenGloss } from "./glossPopover";
 import { DEFAULT_SETTINGS, type AppearanceSettings, type GlossTokenPayload } from "../shared/types";
 import GLOSSA_THEME from "../shared/theme.json";
 import { userMessageForError } from "../shared/userMessages";
@@ -36,8 +38,7 @@ export interface CardFeedbackInput {
 type GlossState = { status: "none" | "pending" | "hidden" } | { status: "ready"; display: string } | { status: "error"; message: string };
 type FeedbackState = { status: "none" } | { status: Exclude<CardFeedback, "card-cancelled">; message?: string };
 interface RenderedOccurrence { token: ScannedToken; wrapper: HTMLElement; surface: HTMLElement; label: HTMLElement; width: HTMLElement; gloss: GlossState; feedback: FeedbackState }
-const STYLE_ID = "glossa-inline-style";
-const INLINE_LABEL_FONT_WEIGHT = 750;
+
 export function createGlossOverlay(doc: Document, appearance: AppearanceSettings = DEFAULT_SETTINGS.appearance): GlossOverlay {
   const registry = occurrencesFor(doc);
   const host = doc.createElement("div");
@@ -50,11 +51,12 @@ export function createGlossOverlay(doc: Document, appearance: AppearanceSettings
   const style = doc.createElement("style");
   style.textContent = `
     :host {
-      all: initial;
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 2147483647;
+      all: initial !important;
+      display: block !important;
+      position: fixed !important;
+      inset: 0 !important;
+      pointer-events: none !important;
+      z-index: 2147483647 !important;
       font-family: var(--glossa-font-family);
     }
     .selection-veil {
@@ -72,11 +74,12 @@ export function createGlossOverlay(doc: Document, appearance: AppearanceSettings
       position: fixed;
       bottom: 18px;
       left: 18px;
+      box-sizing: border-box;
       max-width: min(320px, calc(100vw - 36px));
       padding: 11px 14px;
       border: 1px solid rgba(23, 24, 20, 0.32);
       border-top: 2px solid ${GLOSSA_THEME.accent};
-      border-radius: 1px;
+      border-radius: 5px;
       background: rgba(250, 248, 241, 0.98);
       color: #171814;
       font: 720 13px/1.4 ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif;
@@ -91,7 +94,7 @@ export function createGlossOverlay(doc: Document, appearance: AppearanceSettings
       transform: translateY(0);
     }
   `;
-  style.textContent += `
+  style.textContent += popoverStyle + `
     @media (prefers-reduced-motion: reduce) {
       .selection-veil,
       .selection-note {
@@ -110,7 +113,7 @@ export function createGlossOverlay(doc: Document, appearance: AppearanceSettings
   shadow.append(style, veil, selectionNote);
   doc.documentElement.append(host);
   const rendered = new Map<string, RenderedOccurrence>();
-  let expandedGloss: { record: RenderedOccurrence; panel: HTMLElement } | undefined;
+  let expandedGloss: { record: RenderedOccurrence; popover: OpenGloss } | undefined;
   const pendingExpansionChecks = new Set<RenderedOccurrence>();
   let expansionCheckFrame: number | undefined;
   function scheduleGlossExpansion(record: RenderedOccurrence): void {
@@ -121,12 +124,11 @@ export function createGlossOverlay(doc: Document, appearance: AppearanceSettings
       const records = [...pendingExpansionChecks].filter(item => rendered.get(item.token.id) === item && item.label.isConnected);
       pendingExpansionChecks.clear();
       // Keep layout reads out of synchronous rendering, which runs inside incremental page discovery.
-      // Remove every control's reserved width before measuring, then apply the results as a batch.
-      for (const item of records) {
-        item.label.removeAttribute("role");
-        delete item.wrapper.dataset.glossaExpandable;
-      }
-      const clipped = records.map(item => item.gloss.status === "ready" && item.label.scrollWidth > item.label.clientWidth);
+      // The disclosure arrow takes 14 extra pixels. Account for it without
+      // removing a focused control or invalidating layout before every read.
+      const clipped = records.map(({ label, gloss, feedback }) =>
+        gloss.status === "ready" && feedback.status !== "card-pending"
+        && label.scrollWidth > label.clientWidth + (label.hasAttribute("role") ? 14 : 0));
       records.forEach((item, index) => applyGlossExpansion(item, clipped[index]!));
     });
   }
@@ -140,6 +142,8 @@ export function createGlossOverlay(doc: Document, appearance: AppearanceSettings
       label.setAttribute("aria-expanded", String(expandedGloss?.record === record));
     } else {
       if (expandedGloss?.record === record) closeExpandedGloss();
+      delete wrapper.dataset.glossaExpandable;
+      label.removeAttribute("role");
       label.removeAttribute("tabindex");
       label.removeAttribute("aria-label");
       label.removeAttribute("aria-expanded");
@@ -156,211 +160,33 @@ export function createGlossOverlay(doc: Document, appearance: AppearanceSettings
   });
 
   function closeExpandedGloss(): void {
-    if (!expandedGloss) return;
-    const { record, panel } = expandedGloss;
-    const returnFocus = panel.contains(shadow.activeElement);
-    panel.remove();
-    record.label.setAttribute("aria-expanded", "false");
-    expandedGloss = undefined;
-    if (returnFocus && record.label.isConnected) record.label.focus({ preventScroll: true });
+    expandedGloss?.popover.close();
   }
+
   function toggleExpandedGloss(record: RenderedOccurrence): void {
     const wasOpen = expandedGloss?.record === record;
     closeExpandedGloss();
     if (wasOpen || record.gloss.status !== "ready" || record.label.getAttribute("role") !== "button") return;
-    const panel = doc.createElement("section");
-    panel.dataset.glossaExpandedGloss = "1";
-    panel.setAttribute("role", "dialog");
-    panel.setAttribute("aria-label", `${record.token.surface}：完整释义`);
-    panel.style.cssText = "position:fixed;bottom:76px;left:18px;box-sizing:border-box;width:max-content;max-width:calc(100vw - 36px);max-height:60vh;overflow:auto;padding:16px;border:1px solid #77796f;background:#faf8f1;color:#171814;box-shadow:0 10px 30px #17181430;font:16px/1.6 system-ui;pointer-events:auto;overflow-wrap:anywhere";
-    const content = doc.createElement("div");
-    content.textContent = `${record.token.surface}：${record.gloss.display}`;
-    const close = doc.createElement("button");
-    close.textContent = "关闭释义";
-    close.style.cssText = "margin-top:12px;min-height:40px;padding:6px 12px;font:inherit;color:inherit;background:#f2efe7;border:1px solid #77796f;cursor:pointer";
-    close.addEventListener("click", closeExpandedGloss);
-    panel.addEventListener("keydown", event => {
-      if (event.key !== "Escape") return;
-      event.preventDefault(); event.stopPropagation(); closeExpandedGloss();
-    });
-    panel.append(content, close);
-    shadow.append(panel);
-    expandedGloss = { record, panel };
-    record.label.setAttribute("aria-expanded", "true");
-    close.focus({ preventScroll: true });
+    const popover = openGloss(shadow, record.label, {
+      word: record.token.surface,
+      display: record.gloss.display
+    }, () => { expandedGloss = undefined; });
+    expandedGloss = { record, popover };
   }
 
-  const installStyle = (root: Document | ShadowRoot): void => {
-    const existing = root instanceof Document
-      ? root.getElementById(STYLE_ID)
-      : root.querySelector(`#${STYLE_ID}`);
-    if (existing) {
-      return;
-    }
-    const inlineStyle = doc.createElement("style");
-    inlineStyle.id = STYLE_ID;
-    inlineStyle.dataset.glossaOwned = "1";
-    inlineStyle.setAttribute("translate", "no");
-    inlineStyle.textContent = `
-      [data-glossa-token] {
-        display: inline-block;
-        position: relative;
-        min-width: max-content;
-        padding-block-start: calc(var(--glossa-font-size) + 12px);
-        vertical-align: baseline;
-        max-width: max-content;
-        white-space: nowrap;
-        line-height: inherit;
-        margin-inline: 1px;
-        text-align: center;
-      }
-      [data-glossa-token-label] {
-        display: block;
-        position: absolute;
-        top: 0;
-        left: 50%;
-        padding: 1px 5px 2px;
-        border: 1px solid color-mix(in srgb, ${GLOSSA_THEME.accent} 48%, var(--glossa-bg-color));
-        border-radius: 1px;
-        background: color-mix(in srgb, var(--glossa-bg-color) var(--glossa-bg-alpha), transparent);
-        color: var(--glossa-text-color);
-        font-family: var(--glossa-font-family);
-        font-size: var(--glossa-font-size);
-        font-weight: ${INLINE_LABEL_FONT_WEIGHT};
-        line-height: 1.15;
-        box-sizing: border-box;
-        max-width: min(10em, 40vw);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        box-shadow: 0 1px 2px rgba(23, 24, 20, 0.12);
-        pointer-events: none;
-        transform: translateX(-50%);
-        transform-origin: 50% 100%;
-        animation: glossa-label-enter 180ms cubic-bezier(0.2, 0.72, 0.2, 1) both;
-      }
-      [data-glossa-token-label]:focus-visible {
-        outline: 3px solid #b8791f;
-        outline-offset: 2px;
-      }
-      [data-glossa-token-label][role="button"] { padding-right: 20px; pointer-events: auto; cursor: pointer; }
-      [data-glossa-token-label][role="button"]::after { content: "⤢"; position: absolute; right: 4px; top: 1px; }
-      [data-glossa-token-label]::before,
-      [data-glossa-token-width]::before {
-        content: attr(data-glossa-visual);
-      }
-      [data-glossa-token][data-glossa-status="pending"] [data-glossa-token-label] {
-        min-width: 2.1em;
-        text-align: center;
-      }
-      [data-glossa-token][data-glossa-status="error"] [data-glossa-token-label] {
-        border-color: color-mix(in srgb, #b43b32 55%, var(--glossa-card-error-bg-color));
-        background: color-mix(in srgb, var(--glossa-card-error-bg-color) var(--glossa-bg-alpha), transparent);
-        color: #b43b32;
-      }
-      [data-glossa-token][data-glossa-feedback="card-pending"] [data-glossa-token-label] {
-        background: color-mix(in srgb, var(--glossa-bg-color) var(--glossa-bg-alpha), transparent);
-        min-width: 2.1em;
-        text-align: center;
-      }
-      [data-glossa-token][data-glossa-feedback="card-success"] [data-glossa-token-label] {
-        border-color: color-mix(in srgb, #25784a 55%, var(--glossa-card-success-bg-color));
-        background: color-mix(in srgb, var(--glossa-card-success-bg-color) var(--glossa-bg-alpha), transparent);
-        color: #25784a;
-      }
-      [data-glossa-token][data-glossa-feedback="card-error"] [data-glossa-token-label] {
-        border-color: color-mix(in srgb, #b43b32 55%, var(--glossa-card-error-bg-color));
-        background: color-mix(in srgb, var(--glossa-card-error-bg-color) var(--glossa-bg-alpha), transparent);
-        color: #b43b32;
-      }
-      [data-glossa-token][data-glossa-feedback="card-unknown"] [data-glossa-token-label] {
-        border-color: color-mix(in srgb, #946200 55%, var(--glossa-card-error-bg-color));
-        background: color-mix(in srgb, var(--glossa-card-error-bg-color) var(--glossa-bg-alpha), transparent);
-        color: #946200;
-      }
-      [data-glossa-token][data-glossa-display-kind="feedback"][data-glossa-feedback="card-error"] [data-glossa-token-label],
-      [data-glossa-token][data-glossa-display-kind="feedback"][data-glossa-status="error"] [data-glossa-token-label] {
-        width: 1.65em;
-        height: 1.65em;
-        min-width: 1.65em;
-        padding: 0;
-        border-radius: 50%;
-        color: transparent;
-        overflow: hidden;
-      }
-      [data-glossa-token][data-glossa-display-kind="feedback"][data-glossa-feedback="card-error"] [data-glossa-token-label]::before,
-      [data-glossa-token][data-glossa-display-kind="feedback"][data-glossa-feedback="card-error"] [data-glossa-token-label]::after,
-      [data-glossa-token][data-glossa-display-kind="feedback"][data-glossa-status="error"] [data-glossa-token-label]::before,
-      [data-glossa-token][data-glossa-display-kind="feedback"][data-glossa-status="error"] [data-glossa-token-label]::after {
-        content: "";
-        position: absolute;
-        left: 50%;
-        top: 50%;
-        width: 0.86em;
-        height: 2px;
-        border-radius: 999px;
-        background: #b43b32;
-        transform-origin: center;
-      }
-      [data-glossa-token][data-glossa-display-kind="feedback"][data-glossa-feedback="card-error"] [data-glossa-token-label]::before,
-      [data-glossa-token][data-glossa-display-kind="feedback"][data-glossa-status="error"] [data-glossa-token-label]::before {
-        transform: translate(-50%, -50%) rotate(45deg);
-      }
-      [data-glossa-token][data-glossa-display-kind="feedback"][data-glossa-feedback="card-error"] [data-glossa-token-label]::after,
-      [data-glossa-token][data-glossa-display-kind="feedback"][data-glossa-status="error"] [data-glossa-token-label]::after {
-        transform: translate(-50%, -50%) rotate(-45deg);
-      }
-      [data-glossa-token-surface] {
-        display: inline;
-        line-height: inherit;
-      }
-      [data-glossa-token]:not([data-glossa-in-link]) > [data-glossa-token-surface] {
-        text-decoration: underline;
-        text-decoration-color: color-mix(in srgb, ${GLOSSA_THEME.accent} 72%, currentColor);
-        text-decoration-thickness: 1px;
-        text-underline-offset: 3px;
-      }
-      [data-glossa-token][data-glossa-expandable="true"] [data-glossa-token-width] { padding-right: 21px; }
-      [data-glossa-token-width] {
-        display: block;
-        height: 0;
-        overflow: hidden;
-        visibility: hidden;
-        padding-inline: 6px;
-        font-family: var(--glossa-font-family);
-        font-size: var(--glossa-font-size);
-        font-weight: ${INLINE_LABEL_FONT_WEIGHT};
-        line-height: 1.15;
-        box-sizing: border-box;
-        max-width: min(10em, 40vw);
-        white-space: nowrap;
-      }
-      @keyframes glossa-label-enter {
-        from {
-          opacity: 0;
-          transform: translate(-50%, 3px);
-        }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        [data-glossa-token-label] {
-          animation: none;
-        }
-      }
-    `;
-    if (root instanceof Document) {
-      const parent = root.head ?? root.documentElement;
-      parent.append(inlineStyle);
-
-    } else {
-      root.append(inlineStyle);
-
-    }
-  };
-
+  const installStyle = createInlineStyles(doc);
 
   function prune(): number {
     let count = 0;
-    for (const [id, record] of rendered) if (!record.wrapper.isConnected || !registry.valid(record.token)) { if (expandedGloss?.record === record) closeExpandedGloss(); pendingExpansionChecks.delete(record); labelResizeObserver?.unobserve(record.label); rendered.delete(id); registry.unwrap(id); count++; }
+    for (const [id, record] of rendered) {
+      if (record.wrapper.isConnected && registry.valid(record.token)) continue;
+      if (expandedGloss?.record === record) closeExpandedGloss();
+      pendingExpansionChecks.delete(record);
+      labelResizeObserver?.unobserve(record.label);
+      rendered.delete(id);
+      registry.unwrap(id);
+      count++;
+    }
     return count;
   }
   function ensure(token: ScannedToken): RenderedOccurrence | undefined {
@@ -370,19 +196,25 @@ export function createGlossOverlay(doc: Document, appearance: AppearanceSettings
     if (!registry.valid(token)) return undefined;
     const location = registry.locate(token);
     if (!location) return undefined;
-    const validation = validateTokenForRender(token, token.scanVersion);
-    validation.range?.detach();
-    if (!validation.ok) return undefined;
+    if (!registry.hasCurrentGeometry(token)) {
+      const validation = validateTokenForRender(token, token.scanVersion);
+      validation.range?.detach();
+      if (!validation.ok) return undefined;
+    }
     const root = location.node.getRootNode();
     if (root instanceof Document || root instanceof ShadowRoot) { registry.observe(root); registry.mutate(() => installStyle(root)); }
-    const wrapper = doc.createElement("span");
+    const wrapper = doc.createElement("glossa-word");
     wrapper.dataset.glossaToken = token.id;
     wrapper.dataset.glossaOwned = "1";
     wrapper.dataset.glossaSurface = token.surface;
     wrapper.className = "notranslate";
     wrapper.setAttribute("translate", "no");
     applyAppearance(wrapper, appearance);
-    const label = doc.createElement("span"), width = doc.createElement("span"), surface = doc.createElement("span");
+    const label = doc.createElement("glossa-label");
+    const width = doc.createElement("glossa-width");
+    const surface = doc.createElement("glossa-source");
+    width.setAttribute("aria-hidden", "true");
+    label.lang = "zh-CN";
     label.dataset.glossaTokenLabel = token.id;
     label.dataset.glossaLabel = token.id;
     width.dataset.glossaTokenWidth = token.id;
