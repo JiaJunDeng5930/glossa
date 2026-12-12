@@ -17,7 +17,7 @@ describe("gloss resolver lookup-first pipeline", () => {
         ? { requestItemId, value: { targetText: token.surface, display: "新颖的" } }
         : { requestItemId, error: { reason: "network" as const, service: "ai" as const, message: "Fallback disconnected" } }
     ) })) };
-    const resolver = createGlossResolver({ storage, generator, frameMaxItems: 2, dbReadCoalesceMs: 0 });
+    const resolver = createGlossResolver({ storage, generator, frameMaxItems: 2, frameMaxMs: 1_000, dbReadCoalesceMs: 0 });
     const events: GlossTokenOutcome[] = [];
     await resolveScan(resolver, "https://example.test/mixed", [{
       id: "sentence", text: "novel obscure",
@@ -26,7 +26,9 @@ describe("gloss resolver lookup-first pipeline", () => {
         { id: "second", sentenceId: "sentence", surface: "obscure", lemma: "obscure", startOffset: 6, endOffset: 13 }
       ]
     }], settings, 100, { emit: (event) => events.push(event) });
-    expect(events.filter((event) => event.status !== "pending")).toEqual([
+    expect(generator.glossFrame).toHaveBeenCalledTimes(1);
+    // Hashing and cache reads can complete in either order. IDs bind each outcome to its word.
+    expect(events.filter(event => event.status !== "pending").sort((a, b) => a.tokenId.localeCompare(b.tokenId))).toEqual([
       { tokenId: "first", status: "ready", item: { tokenId: "first", targetText: "novel", display: "新颖的" } },
       { tokenId: "second", status: "error", error: { reason: "network", service: "ai", message: "Fallback disconnected" } }
     ]);
@@ -302,8 +304,26 @@ describe("gloss resolver lookup-first pipeline", () => {
     expect(ai.glossFrame).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps a local result readable when its disposable cache cannot be persisted", async () => {
+    const settings: GlossaSettings = { ...testSettings(), translation: { mode: "dictionary", fallbackToLlm: true } };
+    const { storage, glossCache, lexicon } = createMemoryStorage(settings);
+    storage.glossCache.putMany = vi.fn(async () => { throw new Error("Quota exceeded"); });
+    const generator = { glossFrame: vi.fn(async (input: GlossFrameBackendInput) => frameReply(input, "灯塔")) };
+    const resolver = createGlossResolver({ storage, generator });
+    const events: GlossTokenOutcome[] = [];
+    await resolveScan(resolver, "https://example.test/", [{
+      id: "s", text: "A lighthouse appears.",
+      tokens: [{ id: "w", sentenceId: "s", surface: "lighthouse", lemma: "lighthouse", startOffset: 2, endOffset: 12 }]
+    }], settings, 100, { emit: event => events.push(event) });
+    expect(events).toEqual([{ tokenId: "w", status: "ready", item: { tokenId: "w", targetText: "lighthouse", display: "灯塔" } }]);
+    expect(glossCache.size).toBe(0);
+    expect(lexicon.get("en:lighthouse")?.state).toBe("known");
+  });
+
   it("groups cache misses into a size-triggered AI frame", async () => {
     const { storage } = createMemoryStorage();
+    const cacheWrites = vi.spyOn(storage.glossCache, "putMany");
+    const vocabularyWrites = vi.spyOn(storage.lexicon, "updateMany");
     const settings = testSettings();
     await storage.settings.set(settings);
     const ai = {
@@ -333,6 +353,10 @@ describe("gloss resolver lookup-first pipeline", () => {
       ]
     }], settings, 100, { emit: (event) => events.push(event) });
 
+    expect(cacheWrites).toHaveBeenCalledTimes(1);
+    expect(cacheWrites.mock.calls[0]![0].size).toBe(2);
+    expect(vocabularyWrites).toHaveBeenCalledTimes(1);
+    expect(vocabularyWrites.mock.calls[0]![0].size).toBe(2);
     expect(ai.glossFrame).toHaveBeenCalledTimes(1);
     expect(ai.glossFrame).toHaveBeenCalledWith(expect.objectContaining({
       items: expect.arrayContaining([

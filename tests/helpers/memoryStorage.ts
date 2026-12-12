@@ -105,6 +105,9 @@ function createGlossCacheStore(values: Map<string, GlossCacheEntry>): GlossCache
   const store = createKeyValueStore(values);
   return {
     ...store,
+    async putMany(entries) {
+      for (const [key, entry] of entries) await store.put(key, entry);
+    },
     async getFreshMany(keys, now, ttlMs): Promise<Map<string, GlossCacheEntry>> {
       const result = new Map<string, GlossCacheEntry>();
       for (const [key, value] of await store.getMany(keys)) {
@@ -131,6 +134,9 @@ function createLexiconStore(values: Map<string, VocabularyRecord>): LexiconStore
         .filter((record) => record.state === state)
         .sort((left, right) => left.lemma.localeCompare(right.lemma))
         .map(clone);
+    },
+    async updateMany(transitions) {
+      for (const [key, transition] of transitions) await this.update(key, transition);
     },
     async update(key, transition): Promise<VocabularyRecord | undefined> {
       const current = values.get(key);

@@ -11,6 +11,7 @@ export interface KeyValueStore<T> {
 }
 
 export interface GlossCacheStore extends KeyValueStore<GlossCacheEntry> {
+  putMany(entries: ReadonlyMap<string, GlossCacheEntry>): Promise<void>;
   getFreshMany(keys: string[], now: number, ttlMs: number): Promise<Map<string, GlossCacheEntry>>;
 }
 
@@ -22,6 +23,9 @@ export interface LexiconStore {
     key: string,
     transition: (current: VocabularyRecord | undefined) => VocabularyRecord | undefined
   ): Promise<VocabularyRecord | undefined>;
+  updateMany(
+    transitions: ReadonlyMap<string, (current: VocabularyRecord | undefined) => VocabularyRecord>
+  ): Promise<void>;
   put(record: VocabularyRecord): Promise<void>;
   delete(key: string): Promise<void>;
   addKnown(lemma: string, now: number): Promise<void>;
@@ -176,6 +180,14 @@ function createGlossCacheStore(): GlossCacheStore {
   const store = createIndexedStore<GlossCacheEntry>("glossCache");
   return {
     ...store,
+    async putMany(entries) {
+      if (!entries.size) return;
+      const db = await openDatabase();
+      const tx = db.transaction("glossCache", "readwrite");
+      const target = tx.objectStore("glossCache");
+      for (const [key, value] of entries) target.put(value, key);
+      await transactionDone(tx);
+    },
     async getFreshMany(keys, now, ttlMs) {
       const values = await store.getMany(keys);
       const result = new Map<string, GlossCacheEntry>();
@@ -213,6 +225,23 @@ function createLexiconStore(): LexiconStore {
   };
   return {
     update,
+    async updateMany(transitions) {
+      if (!transitions.size) return;
+      const db = await openDatabase();
+      const tx = db.transaction("lexicon", "readwrite");
+      const done = transactionDone(tx);
+      const target = tx.objectStore("lexicon");
+      // Read and transition each distinct word in the same transaction. In
+      // particular, a card created after scanning must keep its learning state.
+      for (const [key, transition] of transitions) {
+        const request = target.get(key);
+        request.onsuccess = () => {
+          try { target.put(transition(request.result as VocabularyRecord | undefined), key); }
+          catch { tx.abort(); }
+        };
+      }
+      await done;
+    },
     async addKnown(lemma, now) {
       const normalized = normalizeLemma(lemma);
       if (!normalized) throw new Error("Known word must not be empty");

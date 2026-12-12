@@ -1,6 +1,6 @@
 import pLimit from "p-limit";
 
-import { buildGlossCacheKey, glossGenerationIdentity } from "../core/cache";
+import { createGlossKeyBuilder, glossGenerationIdentity } from "../core/cache";
 import { createDiagnosticError, diagnosticPayloadFrom } from "../shared/errors";
 import { trace } from "../shared/diagnostics";
 import {
@@ -44,9 +44,8 @@ export interface GlossResolverSink {
 interface GlossSubscriber {
   token: TokenCandidate;
   memoryKey: string;
-  now: number;
   emit(payload: GlossTokenOutcome): void;
-  trackWrite(task: () => Promise<void>): void;
+  markShown(token: TokenCandidate): void;
   complete(): void;
 }
 
@@ -96,8 +95,8 @@ interface GlossFrame {
 }
 
 const DEFAULT_MAX_MEMORY_ENTRIES = 512;
-const DEFAULT_LOOKUP_CONCURRENCY = 8;
-const DEFAULT_DB_READ_COALESCE_MS = 8;
+const DEFAULT_LOOKUP_CONCURRENCY = 64;
+const DEFAULT_DB_READ_COALESCE_MS = 2;
 const DEFAULT_GLOSS_FRAME_MAX_ITEMS = 32;
 const DEFAULT_GLOSS_FRAME_MAX_MS = 50;
 
@@ -118,7 +117,6 @@ export function createGlossResolver(deps: GlossResolverDeps): GlossResolver {
   );
   const glossOutlet = createGlossOutlet({
     generator: deps.generator,
-    storage: deps.storage,
     inFlight,
     remember,
     putCache,
@@ -127,13 +125,14 @@ export function createGlossResolver(deps: GlossResolverDeps): GlossResolver {
     frameMaxMs: deps.frameMaxMs ?? DEFAULT_GLOSS_FRAME_MAX_MS
   });
 
-  function putCache(capturedEpoch: number, key: string, value: GlossCacheEntry): Promise<boolean> {
+  function putCache(entries: ReadonlyMap<GlossJob, GlossItem>): Promise<void> {
     const task = cacheLane.then(async () => {
-      if (capturedEpoch !== cacheEpoch) {
-        return false;
+      const fresh = new Map<string, GlossCacheEntry>();
+      for (const [job, item] of entries) {
+        if (job.cacheEpoch !== cacheEpoch || inFlight.get(job.inFlightKey) !== job || !job.subscribers.size) continue;
+        fresh.set(job.dbCacheKey, { ...item, createdAt: job.createdAt });
       }
-      await deps.storage.glossCache.put(key, value);
-      return capturedEpoch === cacheEpoch;
+      if (fresh.size) await deps.storage.glossCache.putMany(fresh);
     });
     cacheLane = task.then(() => undefined, () => undefined);
     return task;
@@ -167,6 +166,7 @@ export function createGlossResolver(deps: GlossResolverDeps): GlossResolver {
 
   const createSession = (pageUrl: string, settings: GlossaSettings, now: number, sink: GlossResolverSink): GlossResolverSession => {
     const sessionGeneration = generation;
+    const keyFor = createGlossKeyBuilder(settings);
     let closed = false;
     const subscriptions = new Set<() => void>();
     const sessionCacheEpoch = cacheEpoch;
@@ -199,19 +199,28 @@ export function createGlossResolver(deps: GlossResolverDeps): GlossResolver {
       });
     };
 
-    const trackWrite = (task: () => Promise<void>): void => {
-      track(writeLimit(async () => {
-        try {
-          await task();
-        } catch (error) {
-          trace({
-            component: "service-worker",
-            operation: "service-worker.db.write",
-            result: "error",
-            error
-          });
-        }
-      }));
+    // One frame can notify many occurrences at once. Batch their effects
+    // after emission while retaining the session's completion barrier.
+    let shown: Map<string, (current: VocabularyRecord | undefined) => VocabularyRecord> | undefined;
+    const markShown = (token: TokenCandidate): void => {
+      if (!shown) {
+        const batch = new Map<string, (current: VocabularyRecord | undefined) => VocabularyRecord>();
+        shown = batch;
+        track(writeLimit(async () => {
+          shown = undefined;
+          try {
+            await deps.storage.lexicon.updateMany(batch);
+          } catch (error) {
+            trace({ component: "service-worker", operation: "service-worker.db.write", result: "error", error });
+          }
+        }));
+      }
+      shown.set(vocabularyKey("en", token.lemma), record => {
+        const current = record
+          ? transitionExpiredLearning(record, now)
+          : createCandidateRecord(token.lemma, token.surface, "en", now);
+        return current.state === "ignored" ? current : markRecordShown(current, now);
+      });
     };
 
     const emit = (payload: GlossTokenOutcome): void => {
@@ -252,7 +261,8 @@ export function createGlossResolver(deps: GlossResolverDeps): GlossResolver {
                 sink: sessionSink,
                 emit,
                 track,
-                trackWrite,
+                keyFor,
+                markShown,
                 subscriptions
               });
             }));
@@ -362,14 +372,20 @@ async function resolveToken(input: {
   sink: GlossResolverSink;
   emit(payload: GlossTokenOutcome): void;
   track(task: Promise<void>): void;
-  trackWrite(task: () => Promise<void>): void;
+  keyFor: ReturnType<typeof createGlossKeyBuilder>;
+  markShown(token: TokenCandidate): void;
   subscriptions: Set<() => void>;
 }): Promise<void> {
   try {
     if (input.sink.isActive?.() === false) {
       return;
     }
-    const cacheKey = await glossCacheKey(input.sentence, input.token, input.settings);
+    const cacheKey = await input.keyFor({
+      targetLang: GLOSS_TARGET_LANG,
+      sentence: input.sentence.text,
+      targetText: input.token.surface,
+      targetSpan: [input.token.startOffset, input.token.endOffset]
+    });
     if (input.sink.isActive?.() === false || !input.isCacheEpochCurrent()) {
       return;
     }
@@ -379,7 +395,7 @@ async function resolveToken(input: {
     if (memoryCached) {
       const item = rehydrateCachedGloss(memoryCached, input.token);
       input.emit({ tokenId: input.token.id, status: "ready", item });
-      input.trackWrite(() => persistShownRecord(input.deps.storage, input.token, input.now));
+      input.markShown(input.token);
       return;
     }
 
@@ -392,7 +408,7 @@ async function resolveToken(input: {
       const item = rehydrateCachedGloss(cached, input.token);
       input.remember(memoryKey, item);
       input.emit({ tokenId: input.token.id, status: "ready", item });
-      input.trackWrite(() => persistShownRecord(input.deps.storage, input.token, input.now));
+      input.markShown(input.token);
       return;
     }
 
@@ -438,9 +454,8 @@ async function resolveToken(input: {
     const subscriber: GlossSubscriber = {
       token: input.token,
       memoryKey,
-      now: input.now,
       emit: input.emit,
-      trackWrite: input.trackWrite,
+      markShown: input.markShown,
       complete() {
         input.subscriptions.delete(unsubscribe);
         complete();
@@ -462,10 +477,9 @@ async function resolveToken(input: {
 
 function createGlossOutlet(input: {
   generator: GlossGenerator;
-  storage: ExtensionStorage;
   inFlight: Map<string, GlossJob>;
   remember(key: string, item: GlossItem): void;
-  putCache(epoch: number, key: string, value: GlossCacheEntry): Promise<boolean>;
+  putCache(entries: ReadonlyMap<GlossJob, GlossItem>): Promise<void>;
   isCacheEpochCurrent(epoch: number): boolean;
   frameMaxItems: number;
   frameMaxMs: number;
@@ -481,7 +495,7 @@ function createGlossOutlet(input: {
         const item = rehydrateCachedGloss(result.item, subscriber.token);
         if (input.isCacheEpochCurrent(job.cacheEpoch)) input.remember(subscriber.memoryKey, item);
         subscriber.emit({ tokenId: subscriber.token.id, status: "ready", item });
-        subscriber.trackWrite(() => persistShownRecord(input.storage, subscriber.token, subscriber.now));
+        subscriber.markShown(subscriber.token);
       } else if ("error" in result) {
         if (job.settings.translation.mode === "dictionary" && result.error.code === "dictionary-word-not-found") {
           subscriber.emit({ tokenId: subscriber.token.id, status: "hidden" });
@@ -525,6 +539,7 @@ function createGlossOutlet(input: {
         }
         received.add(item.requestItemId);
       }
+      const successes = new Map<GlossJob, GlossItem>();
       for (const item of response.items) {
         const job = requested.get(item.requestItemId)!;
         if (frame.cancelled) return;
@@ -533,16 +548,17 @@ function createGlossOutlet(input: {
           settle(job, { ok: false, error: item.error });
           continue;
         }
-        const cachedItem: GlossItem = { tokenId: item.requestItemId, ...item.value };
+        successes.set(job, { tokenId: item.requestItemId, ...item.value });
+      }
+      if (successes.size) {
         try {
-          await input.putCache(job.cacheEpoch, job.dbCacheKey, { ...cachedItem, createdAt: job.createdAt });
-          if (frame.cancelled) return;
-          settle(job, { ok: true, item: cachedItem });
+          await input.putCache(successes);
         } catch (error) {
-          settle(job, { ok: false, error: diagnosticPayloadFrom(error, {
-            reason: "runtime", message: "Gloss cache write failed", service: "runtime"
-          }) });
+          // A quota or storage failure must not discard a usable response.
+          trace({ component: "service-worker", operation: "service-worker.gloss.cache.write", result: "error", error });
         }
+        if (frame.cancelled) return;
+        for (const [job, item] of successes) settle(job, { ok: true, item });
       }
       for (const [requestItemId, job] of requested) {
         if (!received.has(requestItemId)) settle(job, { ok: false, error: {
@@ -577,7 +593,8 @@ function createGlossOutlet(input: {
       if (currentFrame && currentFrame.key !== key) flushFrame("settings-change");
       if (!currentFrame) {
         currentFrame = { key, settings: job.settings, jobs: [], createdAt: nowMs(),
-          timer: globalThis.setTimeout(() => flushFrame("time"), input.frameMaxMs),
+          timer: globalThis.setTimeout(() => flushFrame("time"),
+            job.settings.translation.mode === "dictionary" ? Math.min(5, input.frameMaxMs) : input.frameMaxMs),
           controller: new AbortController(), cancelled: false };
         frames.add(currentFrame);
       }
@@ -684,20 +701,6 @@ function createReadCoalescer<T>(
   };
 }
 
-async function glossCacheKey(
-  sentence: SentenceCandidate,
-  token: TokenCandidate,
-  settings: GlossaSettings
-): Promise<string> {
-  return buildGlossCacheKey({
-    targetLang: GLOSS_TARGET_LANG,
-    sentence: sentence.text,
-    targetText: token.surface,
-    targetSpan: [token.startOffset, token.endOffset],
-    settings
-  });
-}
-
 async function currentRecord(
   lexiconReads: ReadCoalescer<VocabularyRecord>,
   storage: ExtensionStorage,
@@ -714,16 +717,6 @@ async function currentRecord(
     return storage.lexicon.update(key, (latest) => latest ? transitionExpiredLearning(latest, now) : undefined);
   }
   return current;
-}
-
-async function persistShownRecord(storage: ExtensionStorage, token: TokenCandidate, now: number): Promise<void> {
-  const key = vocabularyKey("en", token.lemma);
-  await storage.lexicon.update(key, (record) => {
-    const current = record
-      ? transitionExpiredLearning(record, now)
-      : createCandidateRecord(token.lemma, token.surface, "en", now);
-    return current.state === "ignored" ? current : markRecordShown(current, now);
-  });
 }
 
 function rehydrateCachedGloss(item: GlossItem, token: TokenCandidate): GlossItem {
