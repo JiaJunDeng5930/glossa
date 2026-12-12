@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWord } from "./fixtures";
 import { createSelectionController } from "../../src/content/selection";
 
+// jsdom dispatches synthetic input. Browser tests cover the origin check.
+vi.mock("../../src/content/userInput", () => ({ isUserInput: () => true }));
+
 describe("selection controller", () => {
   afterEach(() => {
     Reflect.deleteProperty(document, "caretPositionFromPoint");
