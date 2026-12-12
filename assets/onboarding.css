@@ -50,7 +50,8 @@
   grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
   align-items: safe center;
   gap: clamp(32px, 7vw, 120px);
-  padding: clamp(32px, 5vh, 62px) var(--gutter);
+  --step-inset: clamp(32px, 5vh, 62px);
+  padding: var(--step-inset) var(--gutter);
   scroll-padding-block: 30px;
 }
 .step-copy h1 {
@@ -141,9 +142,6 @@ code { user-select: all; }
 .settings-form > div, .settings-form :is(.wide, .checkbox-field, .field-help) { grid-column: 1 / -1; }
 .settings-form .text-action { padding: 0; justify-self: start; }
 .gloss-preview {
-  position: sticky;
-  z-index: 1;
-  top: -1px;
   padding: 15px 20px;
   border: 1px solid var(--line);
 }
@@ -167,8 +165,6 @@ code { user-select: all; }
   .sample-header + .coast { margin-block: 13px; }
   .toggle-sample { min-height: 38px; padding: 5px 10px; }
   .settings-form { gap: 15px; }
-  .gloss-preview { padding: 10px 13px; }
-  .feedback-sample { margin-top: 10px; font-size: 18px; }
   .footer-actions { gap: 9px; }
   .onboarding-footer button { padding-inline: 13px; }
   .onboarding-footer #back { padding-inline: 4px; margin-right: 0; }
@@ -182,7 +178,20 @@ code { user-select: all; }
     grid-template-rows: auto auto;
     align-content: start;
     gap: 22px;
-    padding-block: clamp(22px, 4.2vh, 36px);
+    --step-inset: clamp(22px, 4.2vh, 36px);
+  }
+}
+/* Align guidance to the visible column, even when the form takes several screens. */
+@media (width > 760px), (width >= 600px) and (height <= 550px) {
+  .onboarding-step:has(> .settings-form) { container-type: size; }
+  .onboarding-step:has(> .settings-form) > .step-copy {
+    align-self: start;
+    position: sticky;
+    top: 0;
+    min-height: 100cqh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
   }
 }
 @media (width <= 430px), (height <= 610px) {
@@ -199,19 +208,29 @@ code { user-select: all; }
   .sample-header h2 { font-size: 23px; }
   #continue { min-width: 65px; }
   :is(#quick-start, #continue.primary-action:not([data-action="finish"]))::after { display: none; }
-  .settings-form { grid-template-columns: minmax(0, 1fr); }
+  .onboarding-step:not([data-step="appearance"]) > .settings-form { grid-template-columns: minmax(0, 1fr); }
+  [data-step="appearance"] .settings-form { gap: 9px 12px; }
+  [data-step="appearance"] select { padding-inline: 5px; }
+  [data-step="appearance"] input[type="color"] { width: 42px; }
   .footer-actions { gap: 6px; }
   .onboarding-footer button { padding-inline: 8px; }
 }
+@media (width <= 760px), (height <= 520px) {
+  .gloss-preview { padding: 10px 13px; }
+  .feedback-sample { margin-top: 10px; column-gap: 16px; }
+}
+@media (height >= 540px), (width >= 600px) and (height >= 370px) {
+  .gloss-preview { position: sticky; top: calc(-1 * var(--step-inset)); z-index: 1; }
+  [data-step="appearance"] { scroll-padding-block-start: min(235px, 46dvh); }
+}
 @media (height < 620px) {
-  .gloss-preview { position: static; }
-  .onboarding-step { padding-block: 16px; }
+  .onboarding-step { --step-inset: 16px; }
   .step-copy h1 { margin-block: 12px; }
 }
 
 /* Keep the sample in sight when the reader toggles it in a split window. */
 @media (width <= 760px) and (height <= 740px), (height <= 520px) {
-  .onboarding-step { padding-block: 11px; gap: 14px; }
+  .onboarding-step { --step-inset: 11px; gap: 14px; }
   .step-copy h1 { font-size: clamp(28px, 5vw, 37px); margin: 7px 0; }
   .step-copy > p:not(.document-label) { font-size: 15px; line-height: 1.6; }
   .step-copy > .field-help:not(.document-label) { margin-top: 6px; font-size: 13px; }

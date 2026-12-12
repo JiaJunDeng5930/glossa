@@ -205,6 +205,23 @@ export function writeAppearance(form: HTMLFormElement, appearance: AppearanceSet
   for (const [name, value] of Object.entries(appearanceValues(appearance))) setFormInput(form, name, value);
 }
 
+export function bindProviderSelect(form: HTMLFormElement): () => void {
+  const select = formControl(form, "provider") as HTMLSelectElement;
+  populateProviderSelect(select);
+  let selected = select.value as AiProvider;
+  // Update the endpoint before the form's input listener validates the whole draft.
+  // The previous visible provider may differ from the last valid saved provider.
+  select.addEventListener("input", () => {
+    const next = select.value as AiProvider;
+    applyProviderChange(form, selected, next);
+    selected = next;
+  });
+  return function syncProvider(): void {
+    selected = select.value as AiProvider;
+    applyProviderFields(form, selected);
+  };
+}
+
 export function populateProviderSelect(select: HTMLSelectElement): void {
   select.replaceChildren(...AI_PROVIDER_DESCRIPTORS.map(provider => {
     const option = document.createElement("option");
@@ -344,20 +361,24 @@ function optionalFormControl(form: HTMLFormElement, name: string): SettingsContr
 function secondsToMs(value: string): number { return Number(value) * 1000; }
 function hoursToMs(value: string): number { return Number(value) * 3600000; }
 
-export function applyTranslationFields(form: HTMLFormElement, settings: GlossaSettings): void {
+export function applyTranslationFields(form: HTMLFormElement, settings: GlossaSettings): string {
+  // A different, incomplete field can prevent the draft from advancing. Keep the privacy notice
+  // and configuration fields tied to the selection the reader actually sees.
+  const mode = readOptionalInput(form, "translationMode") || settings.translation.mode;
+  const fallback = hasControl(form, "fallbackToLlm") ? readFormCheckbox(form, "fallbackToLlm") : settings.translation.fallbackToLlm;
   for (const element of form.querySelectorAll<HTMLElement>("[data-local-settings]")) {
-    const hidden = settings.translation.mode !== "dictionary";
+    const hidden = mode !== "dictionary";
     if (element.hidden !== hidden) element.hidden = hidden;
   }
   for (const element of form.querySelectorAll<HTMLElement>("[data-dictionary-settings]")) {
-    const hidden = settings.translation.mode !== "dictionary-jev";
+    const hidden = mode !== "dictionary-jev";
     if (element.hidden !== hidden) element.hidden = hidden;
   }
   for (const element of form.querySelectorAll<HTMLElement>("[data-onboarding-llm-settings]")) {
-    const hidden = settings.translation.mode === "dictionary"
-      || (settings.translation.mode === "dictionary-jev" && !settings.translation.fallbackToLlm);
+    const hidden = mode === "dictionary" || (mode === "dictionary-jev" && !fallback);
     if (element.hidden !== hidden) element.hidden = hidden;
   }
+  return mode;
 }
 
 // A storage notification can arrive during the initial read or the save
