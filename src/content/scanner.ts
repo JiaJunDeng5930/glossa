@@ -1,4 +1,5 @@
 import type { ViewportText } from "./viewport";
+import { readingClue } from "../shared/services/dictionaryContext";
 import { normalizeLemma } from "../core/state";
 import type { SentenceCandidate, TokenCandidate } from "../shared/types";
 import { createAsyncSentenceContextResolver, type SentenceContext } from "./context";
@@ -43,6 +44,7 @@ export interface ScanOptions {
   minWordLength?: number;
   minContextChars?: number;
   includeShortPassages?: boolean;
+  distinguishMeanings?: boolean;
   requireRenderableRange?: boolean;
   requireViewportRange?: boolean;
 }
@@ -90,6 +92,15 @@ export async function scanDocumentTextInChunks(
   const scanVersion = options.scanVersion ?? 0;
   // Automatic glossing stays sparse by design: short shapes, acronyms, and repeated lemmas reduce page noise.
   const maxOccurrencesPerLemma = options.maxOccurrencesPerLemma ?? 1;
+  // A phrase can use one spelling in two senses ("the beam of light
+  // crossed a wooden beam"). Do not expand repetition without both cues.
+  const firstMeanings = options.distinguishMeanings && options.maxOccurrencesPerLemma === undefined
+    ? new Map<string, string>() : undefined;
+  function rememberMeaning(token: ScannedToken): void {
+    if (!firstMeanings) return;
+    const clue = readingClue(token.lemma, token.sentenceText, token.startOffset, token.endOffset);
+    if (clue) firstMeanings.set(token.lemma, clue);
+  }
   const scanTime = Date.now();
   const minWordLength = options.minWordLength ?? 3;
   const minContextChars = options.minContextChars ?? 12;
@@ -189,11 +200,18 @@ export async function scanDocumentTextInChunks(
         count = 0;
         for (const wrapper of rendered.get(lemma) ?? []) {
           const clip = options.requireViewportRange ? clipFor(wrapper, clipping) : undefined;
-          if (inView(wrapper.getBoundingClientRect(), clip) && ++count >= maxOccurrencesPerLemma) break;
+          if (!inView(wrapper.getBoundingClientRect(), clip)) continue;
+          count++;
+          if (count === 1 && firstMeanings) {
+            const token = registry.findFromNode(wrapper);
+            if (token) rememberMeaning(token);
+          }
+          if (count >= maxOccurrencesPerLemma && !(count === 1 && firstMeanings?.has(lemma))) break;
         }
         lemmaCounts.set(lemma, count);
       }
-      if (count >= maxOccurrencesPerLemma && !forceRefreshKeys) {
+      const firstMeaning = count === 1 && firstMeanings?.get(lemma);
+      if (count >= maxOccurrencesPerLemma && !forceRefreshKeys && !firstMeaning) {
         stats.rejectedByFrequency++;
         continue;
       }
@@ -222,8 +240,11 @@ export async function scanDocumentTextInChunks(
         endOffset: context.endOffset
       })) === true;
       if (count >= maxOccurrencesPerLemma && !forceRefresh) {
-        stats.rejectedByFrequency += 1;
-        continue;
+        const clue = firstMeaning && readingClue(lemma, context.text, context.startOffset, context.endOffset);
+        if (!clue || clue === firstMeaning) {
+          stats.rejectedByFrequency += 1;
+          continue;
+        }
       }
       const id = registry.identify(textNode, nodeStartOffset, nodeEndOffset, surface);
       if (!forceRefresh && options.hiddenSentences?.get(id) === context.text) {
@@ -252,6 +273,7 @@ export async function scanDocumentTextInChunks(
       // An expensive first measurement should not force a batch containing
       // only one label and a second layout of the whole chapter.
       if (!chunkTokens.length) chunkStartedAt = nowMs();
+      if (!count) rememberMeaning(token);
       appendToken(token);
       chunkTokens.push(token);
       lemmaCounts.set(lemma, count + 1);

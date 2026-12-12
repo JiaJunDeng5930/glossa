@@ -1,10 +1,11 @@
-export type DictionaryEntry = [translations: string[], bases: string[]];
+export type PhraseHints = Record<string, string[]>;
+export type DictionaryEntry = [translations: string[], bases: string[], hints?: PhraseHints];
 
 // The file contains a tag, the number of entries, then one little-endian
 // uint32 offset per sorted ASCII headword and an end offset. Each record is
-// a null-terminated word followed by the original pair of UTF-8 JSON arrays.
+// a null-terminated word followed by the UTF-8 translations, bases and optional phrase hints.
 // Comparisons touch only the key bytes. Only a matching value is decoded.
-export const TABLE_TAG = 0x32534c47; // GLS2
+export const TABLE_TAG = 0x33534c47; // GLS3
 
 // A Bloom filter next to the common entries avoids opening a data file for
 // most names and identifiers. Positives always go through exact comparison.
@@ -51,6 +52,10 @@ export class RareWords {
 
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
+function strings(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(item => typeof item === "string" && item.trim());
+}
+
 export class DictionaryTable {
   readonly size: number;
   readonly rare?: RareWords;
@@ -84,8 +89,10 @@ export class DictionaryTable {
       else if (order > 0) high = index;
       else {
         const entry: unknown = JSON.parse(decoder.decode(this.bytes.subarray(start + i + 1, end)));
-        if (!Array.isArray(entry) || entry.length !== 2 || !entry.every(part =>
-          Array.isArray(part) && part.every(item => typeof item === "string" && item.trim()))) {
+        if (!Array.isArray(entry) || (entry.length !== 2 && entry.length !== 3)
+          || !strings(entry[0]) || !strings(entry[1])
+          || (entry.length === 3 && (!entry[2] || typeof entry[2] !== "object"
+            || Array.isArray(entry[2]) || !Object.values(entry[2]).every(strings)))) {
           throw new Error("Invalid dictionary entry");
         }
         return entry as DictionaryEntry;

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { readFile } from "node:fs/promises";
 import { basename, resolve } from "node:path";
+import { assertPhrases, compilePhrases } from "../../../scripts/dictionaryPhrases";
 import { encodeTable } from "../../../scripts/packDictionary";
 import { KNOWN_WORD_LISTS } from "../../../src/shared/knownWordLists";
 import { dictionaryCard, dictionaryLabel } from "../../../src/shared/services/localDictionary";
@@ -28,6 +29,23 @@ function dictionary(fetchImpl: ReturnType<typeof assetFetch>): EcdictDictionary 
 }
 
 describe("ECDICT dictionary", () => {
+  it("aligns exact translations, excluding conflicting, ambiguous and unrelated terms", () => {
+    const translations = ["n. 监护人, 管理人, 看守人"];
+    const entries = new Map<string, [Set<string>, Set<string>]>([
+      ["keeper", [new Set(translations), new Set()]],
+      ["book", [new Set(["n. 书, 书籍\\nv. 登记, 预订"]), new Set()]]
+    ]);
+    const hints = compilePhrases([
+      ["lighthouse keeper", "灯塔看守人"], ["stock keeper", "管理人"], ["stock keeper", "看守人"],
+      ["zoo keeper", "动物园管理员"], ["garden keeper", "管理人, 看守人"], ["adventure book", "[经] 信托品登记簿"]
+    ], 0, 1, entries);
+    expect(hints).toEqual({ keeper: { 看守人: ["lighthouse *"] } });
+    expect(() => assertPhrases("keeper", translations, hints.keeper!)).not.toThrow();
+    expect(() => assertPhrases("keeper", translations, { 灯塔看守人: ["lighthouse *"] })).toThrow();
+    expect(() => assertPhrases("keeper", translations, { 看守人: ["* *"] })).toThrow();
+    expect(() => assertPhrases("keeper", translations, { 看守人: ["stock *"], 管理人: ["stock *"] })).toThrow();
+  });
+
   it("compiles the seven presets with confirmed forms without hiding unrelated headwords", async () => {
     expect(readingLists.size).toBe(KNOWN_WORD_LISTS.length);
     for (const { file, id } of KNOWN_WORD_LISTS) {
@@ -50,8 +68,28 @@ describe("ECDICT dictionary", () => {
     ["He sees them across the street.", "sees", 3, "看见"],
     ["After a few seconds the signal changed.", "seconds", 12, "秒"],
     ["They passed through a shallow valley.", "shallow", 22, "浅的"],
-    ["The eagle glides over the trees.", "glides", 10, "滑动"],
-    ["The archive is empty.", "archive", 4, "档案馆"]
+    ["The eagle glides over the trees.", "glides", 10, "滑翔"],
+    ["The archive is empty.", "archive", 4, "档案馆"],
+    ["The lighthouse keeper went home.", "keeper", 15, "看守人"],
+    ["Lighthouse  keepers enjoy quiet.", "keepers", 12, "看守人"],
+    ["The beam of light crossed the wooden beam.", "beam", 4, "光线"],
+    ["The beam of light crossed the wooden beam.", "beam", 37, "横梁"],
+    ["The laser beam is visible.", "beam", 10, "光线"],
+    ["A child stood nearby, waving.", "waving", 22, "挥手示意"],
+    ["The flags were waving.", "waving", 15, "飘动"],
+    ["They sat by the river bank.", "bank", 22, "岸"],
+    ["They opened a bank account.", "bank", 14, "银行"],
+    ["The crane lifts a box.", "crane", 4, "起重机"],
+    ["The crane flies past.", "crane", 4, "鹤"],
+    ["They booked a seat.", "booked", 5, "预订"],
+    ["The adventure book is popular.", "book", 14, "书"],
+    ["Check the server port.", "port", 17, "[计] 端口"],
+    ["Please be patient.", "patient", 10, "有耐性的"],
+    ["The patient was sleeping.", "patient", 4, "病人"],
+    ["A lighthouse keeper saw a child on deck.", "saw", 20, "看见"],
+    ["They will saw the plank.", "saw", 10, "锯"],
+    ["He crossed the road.", "crossed", 3, "越过"],
+    ["The sailboat glides across the lake.", "glides", 13, "滑过"]
   ] as const)("uses the selected occurrence in %s (%s at %d) for both the label and the card", async (sentence, surface, startOffset, expected) => {
     const client = dictionary(assetFetch());
     const token = { ...lookupWord(surface), startOffset, endOffset: startOffset + surface.length, sentenceId: "s", id: "t" };
@@ -64,6 +102,20 @@ describe("ECDICT dictionary", () => {
     expect(card.front.indexOf("<b>")).toBe(startOffset);
     if (surface === "wipes") expect(label.definitions).toContain("抹布");
     if (surface === "sees") expect(label.definitions?.some(value => value.includes("企业应用"))).toBe(true);
+  });
+
+  it("leaves ambiguous contexts alone and lets the reader override an automatic match", async () => {
+    const client = dictionary(assetFetch());
+    for (const sentence of ["A construction crane flew.", "The crane appeared, but a bird flew away.", "An old crane."]) {
+      const startOffset = sentence.indexOf("crane");
+      const token = { ...lookupWord("crane"), startOffset, endOffset: startOffset + 5 };
+      const entry = await client.lookup(token);
+      if (entry.kind !== "found") throw new Error("Missing crane");
+      expect(dictionaryLabel(entry.senses, { sentence, token }).display).toBe("鹤、起重机");
+    }
+    const token = { ...lookupWord("crane"), startOffset: 4, endOffset: 9, sentenceId: "s", id: "t" };
+    const card = await dictionaryCard(client, "The crane lifts a box.", token, "鹤");
+    expect(card.back).toBe("鹤");
   });
 
   it("uses the versioned packaged dictionary and returns every bank sense with stable identity", async () => {

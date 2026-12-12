@@ -308,8 +308,8 @@ test("an offline choice changes only this occurrence and its next explicit card,
         article { padding: 26px 16px; height: 120vh }
         article:last-of-type { background: #22211f; color: #faf8f1 }
       </style>
-      <article><p>The crane lifts a box.</p></article>
-      <article><p>The crane flies past.</p></article>`
+      <article><p>The crane is behind a box.</p></article>
+      <article><p>The crane is in the distance.</p></article>`
     }));
     await page.goto(http.pageUrl);
     await expect(page.locator("#glossa-overlay")).toBeAttached();
@@ -338,7 +338,7 @@ test("an offline choice changes only this occurrence and its next explicit card,
     await expect(label).toBeFocused();
     await expect(label).toHaveAttribute("data-glossa-visual", "起重机");
     await expect(first).toHaveAttribute("data-glossa-display", "起重机");
-    await expect(page.locator("p").first()).toHaveText("The crane lifts a box.");
+    await expect(page.locator("p").first()).toHaveText("The crane is behind a box.");
     await label.click();
     await expect(machine).toHaveAttribute("aria-pressed", "true");
     await expect(bird).toHaveAttribute("aria-pressed", "false");
@@ -357,7 +357,7 @@ test("an offline choice changes only this occurrence and its next explicit card,
     await expect(first).toHaveAttribute("data-glossa-feedback", "card-success");
     expect(notes()).toHaveLength(1);
     expect(notes()[0]).toMatchObject({ params: { note: { fields: {
-      Front: "The <b>crane</b> lifts a box.", Back: "起重机"
+      Front: "The <b>crane</b> is behind a box.", Back: "起重机"
     } } } });
     await label.click();
     await expect(first).toHaveAttribute("data-glossa-display", "起重机");
@@ -383,7 +383,7 @@ test("an offline choice changes only this occurrence and its next explicit card,
     await expect(second).toHaveAttribute("data-glossa-feedback", "card-success");
     expect(notes()).toHaveLength(2);
     expect(notes()[1]).toMatchObject({ params: { note: { fields: {
-      Front: "The <b>crane</b> flies past.", Back: "鹤"
+      Front: "The <b>crane</b> is in the distance.", Back: "鹤"
     } } } });
     await expect(first).toHaveAttribute("data-glossa-display", "起重机");
     await page.evaluate(() => history.pushState({}, "", "/chapter-two"));

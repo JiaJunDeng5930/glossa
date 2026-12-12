@@ -59,6 +59,32 @@ test("restores the original adjacent text nodes after repeated switches without 
   }
 });
 
+test("offline phrases follow their own occurrence across inline markup, including on a cached reread", async ({ openReader }) => {
+  const page = await openReader(`<article>
+    <p>A <em>beam</em> of <strong>light</strong> crossed the wooden beam.</p>
+    <p>The crane lifts a box. The crane flies past.</p>
+    <p>At dusk a lighthouse <em>keeper</em> saw a child on deck, waving.</p>
+  </article>`);
+  const text = await page.locator("article").textContent();
+  const labels = [["beam", "光线", "横梁"], ["crane", "起重机", "鹤"], ["keeper", "看守人"], ["waving", "挥手示意"]] as const;
+  for (let pass = 0; pass < 2; pass++) {
+    await page.keyboard.press("Alt+g");
+    for (const [word, ...expected] of labels) {
+      const items = page.locator('[data-glossa-surface="' + word + '"]');
+      for (const [index, meaning] of expected.entries()) {
+        await expect(items.nth(index)).toHaveAttribute("data-glossa-display", meaning);
+      }
+    }
+    await expect(page.locator("article")).toHaveText(text!);
+    const first = page.locator('[data-glossa-surface="beam"]').first().getByRole("button");
+    await first.click();
+    await expect(page.getByRole("dialog").getByRole("button", { name: "横梁", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Alt+g");
+    await expect(page.locator("[data-glossa-token]")).toHaveCount(0);
+  }
+});
+
 test("follows a retained Text handle through framework writes and removal, including an unrelated sibling", async ({ openReader }) => {
   const page = await openReader("<article><p>The lighthouse is at the harbor.</p></article>");
   const paragraph = page.locator("p");
