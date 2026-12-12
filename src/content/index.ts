@@ -84,6 +84,11 @@ async function boot(): Promise<void> {
   }
   let knownWords: Promise<Set<string>> | undefined;
   let learningWords: Promise<ReadonlyMap<string, number>> | undefined;
+  const hiddenSentences = new Map<string, string>();
+  function invalidateVocabulary(): void {
+    learningWords = undefined;
+    hiddenSentences.clear();
+  }
   const viewport = typeof IntersectionObserver === "undefined" ? undefined
     : new ViewportText(document, () => scheduleScan("visibility"));
   const overlay = createGlossOverlay(document, settings?.appearance, () => scheduleScan("card-created"));
@@ -108,7 +113,7 @@ async function boot(): Promise<void> {
     document, overlay,
     async request(request) {
       const response = await runtimeMessage(request, wordClickTimeout);
-      if (response.type === "word.clicked.ok") learningWords = undefined;
+      if (response.type === "word.clicked.ok") invalidateVocabulary();
       return response;
     },
     prompt: overlay.duplicateCard.open,
@@ -194,7 +199,7 @@ async function boot(): Promise<void> {
       return false;
     }
     pageUrl = routeUrl;
-    learningWords = undefined;
+    invalidateVocabulary();
     scanVersion += 1;
     closeAllGlossSessions();
     cardOperations.cancelAll();
@@ -269,6 +274,7 @@ async function boot(): Promise<void> {
     const stats = await scanDocumentTextInChunks(document, scanKnownWords, {
           viewport,
           learningUntil,
+          hiddenSentences,
           scanVersion: version,
           requireRenderableRange: true,
           requireViewportRange: true,
@@ -473,6 +479,11 @@ async function boot(): Promise<void> {
     updatePendingTokenState(session, outcome, render);
     if (current && token && outcome.status !== "hidden") {
       cardOperations.replay(token);
+    } else if (current && token && render.result === "hidden" && token.sentenceText.length <= 2048) {
+      // Keep a bounded page-local record of dictionary misses and known
+      // occurrences. An edit, route, settings change or card can reveal them.
+      hiddenSentences.set(token.id, token.sentenceText);
+      if (hiddenSentences.size > 1024) hiddenSentences.delete(hiddenSentences.keys().next().value!);
     }
     if (current && token?.forceRefresh && (outcome.status === "ready" || outcome.status === "hidden")) {
       pendingGenerationRefreshKeys.delete(glossRefreshKey(token));
@@ -633,7 +644,7 @@ async function boot(): Promise<void> {
       return;
     }
     translationEnabled = false;
-    learningWords = undefined;
+    invalidateVocabulary();
     cardOperations.cancelAll();
     if (scanTimer) {
       globalThis.clearTimeout(scanTimer);
@@ -714,7 +725,7 @@ async function boot(): Promise<void> {
     closeAllGlossSessions();
     overlay.clear();
     if (knownWordListChanged) knownWords = undefined;
-    learningWords = undefined;
+    invalidateVocabulary();
     if (translationEnabled) {
       const reason = knownWordListChanged ? "settings-known-word-list" : "settings-gloss-generation";
       await scanAndRender(reason);
@@ -775,12 +786,13 @@ async function boot(): Promise<void> {
       if (overlay.ownsMutation(mutation) || isTransientUiMutation(mutation)) continue;
       if (mutation.type === "attributes") {
         if (mutation.target instanceof Element && mutation.target.hasAttribute("data-glossa-owned")) continue;
+        if (viewport?.changed(mutation) === false) continue;
         attributesChanged = true;
       } else {
         if (isExcludedBranch(mutation.target)) continue;
+        viewport?.changed(mutation);
         textChanged = true;
       }
-      viewport?.changed(mutation);
       changed = true;
     }
     if (!changed) return;
@@ -803,7 +815,7 @@ async function boot(): Promise<void> {
     scheduleScan("resize");
   }, { passive: true });
   const refreshLearningWords = () => {
-    learningWords = undefined;
+    invalidateVocabulary();
     scheduleScan("restore");
   };
   addLifecycleEventListener(document, "visibilitychange", () => {
