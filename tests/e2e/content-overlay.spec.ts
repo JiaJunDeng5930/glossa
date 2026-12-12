@@ -3147,3 +3147,40 @@ test("a single chapter-sized text node keeps complete words and sentence offsets
   expect(await reader.evaluate(node => node.childNodes.length)).toBe(1);
   expect(await reader.textContent()).toBe(chapter);
 });
+
+test("keeps private addresses out of gloss requests and the selected card without editing page text", async ({ page }) => {
+  const expected = "Dr. Kim asked … to visit … for assistance.";
+  await installReadingPage(page, `
+    <p>Earlier news. Dr. Kim asked someone@<span>private</span>.test to visit https://site.test/<em>account</em>?key=secret for <b>assistance</b>. Later news.</p>
+  `);
+  const source = page.locator("p");
+  const text = await source.textContent();
+  const word = source.locator("[data-glossa-surface=assistance]");
+  await expect(word).toHaveAttribute("data-glossa-status", "ready");
+  await expect(source.locator("span glossa-word,em glossa-word")).toHaveCount(0);
+  await page.keyboard.down("Alt");
+  try {
+    await page.locator("p span").click();
+    await page.locator("p em").click();
+    await word.locator("glossa-source").click();
+  } finally {
+    await page.keyboard.up("Alt");
+  }
+  await expect(word).toHaveAttribute("data-glossa-feedback", "card-success");
+  const result = await page.evaluate(() => {
+    type Token = { startOffset: number; endOffset: number; surface: string };
+    type Message = { type: string; payload: { sentences: Array<{ text: string }>; sentence: string; token: Token } };
+    const messages = Reflect.get(window, "__glossaMessages") as Message[];
+    return {
+      texts: messages.filter(item => item.type === "gloss.scan.chunk").flatMap(item => item.payload.sentences.map(s => s.text)),
+      cards: messages.filter(item => item.type === "word.clicked").map(item => item.payload)
+    };
+  });
+  expect(result.texts).toContain(expected);
+  expect(result.cards).toHaveLength(1);
+  expect(result.cards[0]!.sentence).toBe(expected);
+  const { startOffset, endOffset } = result.cards[0]!.token;
+  expect(expected.slice(startOffset, endOffset)).toBe("assistance");
+  expect(JSON.stringify(result)).not.toMatch(/someone|private|account|secret|site\.test/);
+  expect(await source.textContent()).toBe(text);
+});
