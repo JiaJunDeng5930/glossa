@@ -52,7 +52,13 @@ export function createCardOperations(dependencies: CardOperationDependencies) {
       if (!token || !registry.valid(token)) return;
       const existing = operations.get(token.id);
       if (existing && valid(existing)) { present(existing, token); return; }
-      const request = createContentMessage('word.clicked', { pageUrl, sentence: selection.sentence, token: selection.token });
+      // The duplicate prompt may finish after another gloss refresh.
+      // Both submissions use the choice visible at the original click.
+      const chosenDefinition = dependencies.overlay.chosenDefinition(token);
+      const request = createContentMessage('word.clicked', {
+        pageUrl, sentence: selection.sentence, token: selection.token,
+        ...(chosenDefinition && { chosenDefinition })
+      });
       const operation: CardOperation = { token, state: { phase: 'requesting' } };
       operations.set(token.id, operation); present(operation);
       try {

@@ -119,6 +119,7 @@ export interface UserWordClickPayload {
   sentence: string;
   token: TokenCandidate;
   allowDuplicateCard?: boolean;
+  chosenDefinition?: string;
 }
 
 export interface WordClickedOkPayload {
@@ -132,7 +133,7 @@ export interface WordCardDuplicatePayload {
   promptMs: number;
 }
 
-export const ERROR_CODES = ["dictionary-word-not-found", "anki-deck-not-found", "anki-model-not-found", "anki-no-compatible-model", "anki-empty-card"] as const;
+export const ERROR_CODES = ["dictionary-word-not-found", "dictionary-choice-unavailable", "anki-deck-not-found", "anki-model-not-found", "anki-no-compatible-model", "anki-empty-card"] as const;
 export type ErrorCode = typeof ERROR_CODES[number];
 
 export interface ErrorPayload {

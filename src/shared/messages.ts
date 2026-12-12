@@ -232,6 +232,7 @@ function isUserWordClickPayload(value: unknown): value is UserWordClickPayload {
   return typeof value.pageUrl === "string"
     && typeof value.sentence === "string"
     && isTokenCandidate(value.token)
+    && (value.chosenDefinition === undefined || (typeof value.chosenDefinition === "string" && value.chosenDefinition.trim().length > 0))
     && (value.allowDuplicateCard === undefined || typeof value.allowDuplicateCard === "boolean");
 }
 

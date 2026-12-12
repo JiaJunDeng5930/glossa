@@ -653,7 +653,7 @@ async function boot(): Promise<void> {
     }
     scanVersion += 1;
     closeAllGlossSessions();
-    overlay.clear();
+    overlay.clear({ preserveChoices: true });
     viewport?.reset();
     trace({
       component: "content-script",

@@ -290,3 +290,161 @@ test("a hold and click can add words from a flex row or a control without turnin
     await fixture.close();
   }
 });
+
+test("an offline choice changes only this occurrence and its next explicit card, including duplicate confirmation", async ({}, testInfo) => {
+  const fixture = await launchExtensionFixture();
+  try {
+    const { context, extensionOrigin, http } = fixture;
+    const extensionPage = await openExtensionOriginPage(context, extensionOrigin);
+    await sendExtensionMessage(extensionPage, createOptionsMessage("settings.patch", { patch: {
+      anki: { endpoint: http.ankiEndpoint }
+    } }));
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 320, height: 500 });
+    await page.route(http.pageUrl, route => route.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: `<!doctype html><style>
+        body { margin: 0; font: 21px/1.8 Georgia; background: #faf8f1; color: #171814 }
+        article { padding: 26px 16px; height: 120vh }
+        article:last-of-type { background: #22211f; color: #faf8f1 }
+      </style>
+      <article><p>The crane lifts a box.</p></article>
+      <article><p>The crane flies past.</p></article>`
+    }));
+    await page.goto(http.pageUrl);
+    await expect(page.locator("#glossa-overlay")).toBeAttached();
+    await page.keyboard.press("Alt+g");
+    const first = page.locator("article").first().locator('[data-glossa-surface="crane"]');
+    const second = page.locator("article").last().locator('[data-glossa-surface="crane"]');
+    const label = first.getByRole("button");
+    const popup = page.getByRole("dialog", { name: /crane/ });
+    const machine = popup.getByRole("button", { name: "起重机", exact: true });
+    const bird = popup.getByRole("button", { name: "鹤", exact: true });
+    const notes = () => addNoteRequests(http.requests.ankiRequests);
+    const addCard = async (word: typeof first) => {
+      await page.keyboard.down("Alt");
+      try { await word.locator("glossa-source").click(); }
+      finally { await page.keyboard.up("Alt"); }
+    };
+
+    await label.focus();
+    await page.keyboard.press("Enter");
+    await expect(bird).toBeFocused();
+    await expect(popup).toHaveCSS("color-scheme", "light");
+    await page.keyboard.press("ArrowDown");
+    await expect(machine).toBeFocused();
+    await page.screenshot({ path: testInfo.outputPath("choose.png") });
+    await page.keyboard.press("Enter");
+    await expect(label).toBeFocused();
+    await expect(label).toHaveAttribute("data-glossa-visual", "起重机");
+    await expect(first).toHaveAttribute("data-glossa-display", "起重机");
+    await expect(page.locator("p").first()).toHaveText("The crane lifts a box.");
+    await label.click();
+    await expect(machine).toHaveAttribute("aria-pressed", "true");
+    await expect(bird).toHaveAttribute("aria-pressed", "false");
+    await popup.getByRole("button", { name: "恢复自动" }).click();
+    await expect(first).toHaveAttribute("data-glossa-display", "鹤、起重机");
+    await label.click();
+    await machine.click();
+    await expect(popup).toHaveCount(0);
+    await page.keyboard.press("Alt+g");
+    await expect(first).toHaveCount(0);
+    await page.keyboard.press("Alt+g");
+    await expect(first).toHaveAttribute("data-glossa-display", "起重机");
+    expect(notes()).toHaveLength(0);
+
+    await addCard(first);
+    await expect(first).toHaveAttribute("data-glossa-feedback", "card-success");
+    expect(notes()).toHaveLength(1);
+    expect(notes()[0]).toMatchObject({ params: { note: { fields: {
+      Front: "The <b>crane</b> lifts a box.", Back: "起重机"
+    } } } });
+    await label.click();
+    await expect(first).toHaveAttribute("data-glossa-display", "起重机");
+    await expect(machine).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
+    await page.locator("p").last().evaluate(node => node.scrollIntoView({ block: "start" }));
+    await expect(second).toHaveAttribute("data-glossa-display", "鹤、起重机");
+    await second.getByRole("button").click();
+    await expect(popup).toHaveCSS("color-scheme", "dark");
+    await expect(machine).toHaveAttribute("aria-pressed", "false");
+    await bird.click();
+    await expect(second).toHaveAttribute("data-glossa-display", "鹤");
+    await second.getByRole("button").click();
+    await expect(bird).toHaveAttribute("aria-pressed", "true");
+    await page.screenshot({ path: testInfo.outputPath("chosen.png") });
+    await page.keyboard.press("Escape");
+    await addCard(second);
+    await page.getByRole("button", { name: "取消加入 Anki" }).click();
+    await expect(second).toHaveAttribute("data-glossa-display", "鹤");
+    expect(notes()).toHaveLength(1);
+    await addCard(second);
+    await page.getByRole("button", { name: "再加一张" }).click();
+    await expect(second).toHaveAttribute("data-glossa-feedback", "card-success");
+    expect(notes()).toHaveLength(2);
+    expect(notes()[1]).toMatchObject({ params: { note: { fields: {
+      Front: "The <b>crane</b> flies past.", Back: "鹤"
+    } } } });
+    await expect(first).toHaveAttribute("data-glossa-display", "起重机");
+    await page.evaluate(() => history.pushState({}, "", "/chapter-two"));
+    await expect(second).toHaveCount(0);
+    await page.keyboard.press("Alt+g");
+    await expect(second).toHaveAttribute("data-glossa-display", "鹤、起重机");
+    expect(http.requests.glossRequests).toHaveLength(0);
+    expect(http.requests.ankiCardRequests).toHaveLength(0);
+    const database = await readExtensionDatabase(extensionPage);
+    expect(database.cardedWords).toHaveLength(1);
+    expect(database.cardCache).toHaveLength(0);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("a long dictionary list scrolls to the chosen meaning and discards the choice when the sentence changes", async ({}, testInfo) => {
+  const fixture = await launchExtensionFixture({ targetWord: "saw", sentence: "She saw cuts." });
+  try {
+    const extensionPage = await openExtensionOriginPage(fixture.context, fixture.extensionOrigin);
+    const page = await fixture.context.newPage();
+    await page.setViewportSize({ width: 320, height: 340 });
+    await page.goto(fixture.http.pageUrl);
+    await expect(page.locator("#glossa-overlay")).toBeAttached();
+    await page.locator("main").evaluate(main => { main.style.padding = "12px"; });
+    await page.keyboard.press("Alt+g");
+    const word = page.locator('[data-glossa-surface="saw"]');
+    const label = word.getByRole("button");
+    const popup = page.getByRole("dialog", { name: /saw/ });
+    await label.click();
+    const list = popup.getByRole("list");
+    const last = popup.getByRole("listitem").last().getByRole("button");
+    expect(await list.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
+    const meaning = await last.innerText();
+    await page.keyboard.press("End");
+    await expect(last).toBeFocused();
+    await expect(last).toBeInViewport();
+    await page.keyboard.press("Space");
+    await expect(word).toHaveAttribute("data-glossa-display", meaning);
+    await label.click();
+    await expect(last).toHaveAttribute("aria-pressed", "true");
+    await expect(last).toBeInViewport();
+    await expect(popup.getByRole("button", { name: "关闭释义" })).toBeInViewport();
+    await page.screenshot({ path: testInfo.outputPath("long.png") });
+    expect(await popup.evaluate(panel => panel.clientWidth === panel.scrollWidth)).toBe(true);
+    for (const [width, height] of [[320, 180], [620, 220]] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(last).toBeInViewport({ ratio: 1 });
+      await expect(popup.getByRole("button", { name: "关闭释义" })).toBeInViewport({ ratio: 1 });
+      await expect(popup.getByRole("button", { name: "恢复自动" })).toBeInViewport({ ratio: 1 });
+    }
+    // A newly encountered sentence is normally hidden after the first showing.
+    // Ask for this word again, then let the host update the existing paragraph.
+    await sendExtensionMessage(extensionPage, createOptionsMessage("known.words.remove", { lemma: "saw" }));
+    await page.locator("main").evaluate(main => { main.firstChild!.textContent = "The "; });
+    await expect(popup).toHaveCount(0);
+    await expect(word).toHaveAttribute("data-glossa-display", /^锯子/);
+    await label.click();
+    await expect(popup.getByRole("button", { pressed: true })).toHaveCount(0);
+    expect(addNoteRequests(fixture.http.requests.ankiRequests)).toHaveLength(0);
+  } finally {
+    await fixture.close();
+  }
+});

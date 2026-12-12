@@ -3,6 +3,7 @@ import type { ErrorPayload, ErrorService } from "./types";
 export function userMessageForError(error: ErrorPayload | undefined, fallbackService: ErrorService): string {
   const service = error?.service ?? fallbackService;
   if (service === "dictionary") {
+    if (error?.code === "dictionary-choice-unavailable") return "所选词义已失效，请重新查看释义后再制卡。";
     return error?.code === "dictionary-word-not-found" ? "词典中没有这个词的释义" : "词典读取失败";
   }
   if (service === "jev") {
