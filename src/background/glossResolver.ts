@@ -10,7 +10,7 @@ import {
   vocabularyKey
 } from "../core/state";
 import type { ExtensionStorage } from "../storage/db";
-import type { GlossGenerator } from "../shared/services/glossGenerator";
+import { matchesGlossTarget, type GlossGenerator } from "../shared/services/glossGenerator";
 import type { ErrorPayload, GlossaSettings, GlossCacheEntry, GlossItem, GlossTokenOutcome, SentenceCandidate, TokenCandidate, VocabularyRecord } from "../shared/types";
 import { GLOSS_TARGET_LANG } from "../shared/types";
 
@@ -60,6 +60,8 @@ interface GlossJob {
   createdAt: number;
   cacheEpoch: number;
   subscribers: Set<GlossSubscriber>;
+  controller?: AbortController;
+  earlyValue?: GlossItem;
 }
 
 type GlossJobResult =
@@ -200,9 +202,9 @@ export function createGlossResolver(deps: GlossResolverDeps): GlossResolver {
       });
     };
 
-    // Local results can arrive one by one as files become available. Write their
-    // vocabulary effects together when the scan ends, including an early close.
-    const offline = settings.translation.mode === "dictionary";
+    // Dictionary results can arrive independently. Write their vocabulary
+    // effects together when the scan ends, including an early close.
+    const batchShown = settings.translation.mode !== "llm";
     let shown = new Map<string, (current: VocabularyRecord | undefined) => VocabularyRecord>();
     const flushShown = () => {
       const batch = shown;
@@ -216,7 +218,7 @@ export function createGlossResolver(deps: GlossResolverDeps): GlossResolver {
       }));
     };
     const markShown = (token: TokenCandidate): void => {
-      if (!offline && !shown.size) queueMicrotask(flushShown);
+      if (!batchShown && !shown.size) queueMicrotask(flushShown);
       shown.set(vocabularyKey("en", token.lemma), record => {
         const current = record
           ? transitionExpiredLearning(record, now)
@@ -306,13 +308,13 @@ export function createGlossResolver(deps: GlossResolverDeps): GlossResolver {
         closed = true;
         for (const unsubscribe of subscriptions) unsubscribe();
         subscriptions.clear();
-        if (offline && shown.size) flushShown();
+        if (batchShown && shown.size) flushShown();
       },
       async finish() {
         while (tasks.size > 0) {
           await Promise.allSettled(Array.from(tasks));
         }
-        if (offline && shown.size) {
+        if (batchShown && shown.size) {
           flushShown();
           await Promise.allSettled(Array.from(tasks));
         }
@@ -411,7 +413,7 @@ async function resolveToken(input: {
       return;
     } else if (!input.isCacheEpochCurrent()) {
       return;
-    } else if (cached) {
+    } else if (cached && matchesGlossTarget(cached, input.token.surface)) {
       const item = rehydrateCachedGloss(cached, input.token);
       input.remember(memoryKey, item);
       input.emit({ tokenId: input.token.id, status: "ready", item });
@@ -420,11 +422,24 @@ async function resolveToken(input: {
     }
 
     const record = await currentRecord(input.lexiconReads, input.deps.storage, input.token, input.now);
-    // A currently rendered known word may refresh its label; an explicit ignore remains authoritative.
-    if (input.sink.isActive?.() === false) {
+    // Earlier versions could mark a malformed cached gloss as shown. Repair
+    // it even for a known word, while still respecting an explicit ignore.
+    if (input.sink.isActive?.() === false || !input.isCacheEpochCurrent()) {
       return;
-    } else if (record?.state === "ignored" || (record?.state === "known" && input.token.forceRefresh !== true)) {
+    } else if (record?.state === "ignored" || (record?.state === "known" && !cached && input.token.forceRefresh !== true)) {
       input.emit({ tokenId: input.token.id, status: "hidden" });
+      return;
+    }
+
+    const runtimeKey = glossInFlightKey(input.settings, cacheKey, input.cacheEpoch);
+    let job = input.inFlight.get(runtimeKey);
+    // A second document can join after a dictionary hit but before the
+    // rest of its frame finishes and the grouped cache write commits.
+    if (job?.earlyValue) {
+      const item = rehydrateCachedGloss(job.earlyValue, input.token);
+      input.remember(memoryKey, item);
+      input.emit({ tokenId: input.token.id, status: "ready", item });
+      input.markShown(input.token);
       return;
     }
 
@@ -433,8 +448,6 @@ async function resolveToken(input: {
     if (input.settings.translation.mode !== "dictionary") {
       input.emit({ tokenId: input.token.id, status: "pending" });
     }
-    const runtimeKey = glossInFlightKey(input.settings, cacheKey);
-    let job = input.inFlight.get(runtimeKey);
     const newJob = !job;
     if (!job) {
       job = {
@@ -491,7 +504,9 @@ function createGlossOutlet(input: {
   frameMaxItems: number;
   frameMaxMs: number;
 }) {
-  const serialGeneration = pLimit(1);
+  // The current viewport need not wait for a slow previous screen. The
+  // generator bounds Jev requests separately across concurrent frames.
+  const onlineGeneration = pLimit(2);
   const localGeneration = pLimit(2);
   let currentFrame: GlossFrame | undefined;
   const frames = new Set<GlossFrame>();
@@ -527,7 +542,10 @@ function createGlossOutlet(input: {
     frame.cancelled = true;
     globalThis.clearTimeout(frame.timer);
     frame.controller.abort();
-    for (const job of frame.jobs) settle(job, { ok: false, cancelled: true });
+    for (const job of frame.jobs) {
+      job.controller?.abort();
+      settle(job, { ok: false, cancelled: true });
+    }
     frames.delete(frame);
     if (currentFrame === frame) currentFrame = undefined;
   }
@@ -540,19 +558,33 @@ function createGlossOutlet(input: {
     if (requested.size === 0) return;
     const startedAt = nowMs();
     try {
+      const itemSignals = new Map<string, AbortSignal>();
+      if (frame.settings.translation.mode !== "dictionary") {
+        for (const [id, job] of requested) {
+          job.controller = new AbortController();
+          itemSignals.set(id, job.controller.signal);
+        }
+      }
       const request = {
         settings: frame.settings,
+        ...(itemSignals.size ? { itemSignals } : {}),
         items: Array.from(requested, ([requestItemId, job]) => ({ requestItemId, sentence: job.sentence, token: job.token })),
         signal: frame.controller.signal
       };
-      // Local results are bound to an input at lookup. Only the final batch
-      // writes to storage. Online results require validation as a whole.
-      const response = frame.settings.translation.mode === "dictionary"
-        ? await input.generator.glossFrame(request, (id, value) => {
-            const job = requested.get(id);
-            if (job && !frame.cancelled) publish(job, { tokenId: id, ...value });
-          })
-        : await input.generator.glossFrame(request);
+      // Each dictionary hit has its own identity. A fallback batch can
+      // publish only once the generator has validated its complete ID set.
+      const response = frame.settings.translation.mode === "llm"
+        ? await input.generator.glossFrame(request)
+        : await input.generator.glossFrame(request, result => {
+            const job = requested.get(result.requestItemId);
+            if (!job?.subscribers.size || frame.cancelled) return;
+            if ("error" in result) {
+              settle(job, { ok: false, error: result.error });
+              return;
+            }
+            job.earlyValue = { tokenId: result.requestItemId, ...result.value };
+            publish(job, job.earlyValue);
+          });
       if (frame.cancelled) return;
       const received = new Set<string>();
       // Validate the whole correspondence before any writes: duplicates and unknown IDs are ambiguous.
@@ -604,7 +636,7 @@ function createGlossOutlet(input: {
     if (!frame) return;
     currentFrame = undefined;
     globalThis.clearTimeout(frame.timer);
-    const schedule = frame.settings.translation.mode === "dictionary" ? localGeneration : serialGeneration;
+    const schedule = frame.settings.translation.mode === "dictionary" ? localGeneration : onlineGeneration;
     void schedule(async () => {
       try { await executeFrame(frame, trigger); }
       finally { frames.delete(frame); }
@@ -627,16 +659,18 @@ function createGlossOutlet(input: {
     },
     remove(job: GlossJob): void {
       if (input.inFlight.get(job.inFlightKey) === job) input.inFlight.delete(job.inFlightKey);
+      job.controller?.abort();
       for (const frame of frames) {
         if (!frame.jobs.includes(job)) continue;
-        frame.jobs = frame.jobs.filter((candidate) => candidate !== job);
+        // Early failures may already have settled other jobs in this frame.
+        frame.jobs = frame.jobs.filter(candidate => candidate !== job && candidate.subscribers.size > 0);
         if (frame.jobs.length === 0) cancelFrame(frame);
         break;
       }
     },
     invalidate(): void {
       for (const frame of frames) cancelFrame(frame);
-      serialGeneration.clearQueue();
+      onlineGeneration.clearQueue();
       localGeneration.clearQueue();
     }
   };
@@ -757,8 +791,8 @@ function transientMemoryKey(pageUrl: string, cacheKey: string): string {
   return `${pageUrl}::${cacheKey}`;
 }
 
-function glossInFlightKey(settings: GlossaSettings, cacheKey: string): string {
-  return `${glossFrameKey(settings)}\n${cacheKey}`;
+function glossInFlightKey(settings: GlossaSettings, cacheKey: string, epoch: number): string {
+  return `${epoch}\n${glossFrameKey(settings)}\n${cacheKey}`;
 }
 
 function glossFrameKey(settings: GlossaSettings): string {

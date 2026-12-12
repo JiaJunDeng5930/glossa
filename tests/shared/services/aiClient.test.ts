@@ -157,6 +157,62 @@ describe("AI backend adapters", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
+  it.each(["openai-responses", "openai-chat-completions", "openai-completions", "glossa-backend"] as const)(
+    "drops withdrawn items when retrying %s without changing the protocol",
+    async provider => {
+      const controller = new AbortController();
+      const attempts: string[] = [];
+      const fetchImpl = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+        attempts.push(String(init?.body));
+        if (attempts.length === 1) {
+          controller.abort();
+          throw new TypeError("offline");
+        }
+        const text = JSON.stringify({ items: [] });
+        if (provider === "openai-responses") return jsonResponse({ output_text: text });
+        if (provider === "openai-chat-completions") return jsonResponse({ choices: [{ message: { content: text } }] });
+        if (provider === "openai-completions") return jsonResponse({ choices: [{ text }] });
+        return jsonResponse({ items: [] });
+      });
+      const settings = settingsFor(provider, "http://127.0.0.1:8787", "none");
+      const input = glossFrameInput(settings, ["withdrawn", "kept"].map(surface => ({
+        id: surface, surface, lemma: surface, startOffset: 0, endOffset: surface.length, sentenceId: "sentence"
+      })));
+      await createAiClient(fetchImpl).glossFrame({
+        ...input, itemSignals: new Map([["withdrawn", controller.signal]])
+      });
+      expect(attempts).toHaveLength(2);
+      expect(attempts[0]).toContain("withdrawn");
+      expect(attempts[1]).not.toContain("withdrawn");
+      expect(attempts[1]).toContain("kept");
+      expect(attempts.join("")).not.toContain("itemSignals");
+    }
+  );
+
+  it("does not send reading context to hosted OpenAI without a key and permits keyless local servers", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ output_text: '{"items":[]}' }));
+    const client = createAiClient(fetchImpl);
+    const token = { id: "t", sentenceId: "s", surface: "Submit", lemma: "submit", startOffset: 0, endOffset: 6 };
+    const settings = DEFAULT_SETTINGS;
+    const failure = { payload: { reason: "unauthorized", service: "ai" } };
+    await expect(client.glossFrame(glossFrameInput(settings, [token]))).rejects.toMatchObject(failure);
+    await expect(client.ankiCard({ settings, sentence: "Submit the form.", token })).rejects.toMatchObject(failure);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    const local = { ...settings, ai: { ...settings.ai, endpoint: "http://127.0.0.1:8787/v1/responses" } };
+    await expect(client.glossFrame(glossFrameInput(local, [token]))).resolves.toEqual({ items: [] });
+    await client.probe(settings);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry a rate-limited request", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({}, 429));
+    const settings = settingsFor("glossa-backend", "https://ai.example.test", "none");
+    await expect(createAiClient(fetchImpl).glossFrame(glossFrameInput(settings))).rejects.toMatchObject({
+      payload: { service: "ai", status: 429 }
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
   it("classifies invalid model JSON as an AI response diagnostic error", async () => {
     const fetchImpl = vi.fn(async () => jsonResponse({ output_text: "not json" }));
     const settings = settingsFor("openai-responses", "https://api.openai.com/v1/responses", "high");
@@ -309,7 +365,13 @@ function textResponse(value: string, status = 200): Response {
 }
 
 describe("single card boundary", () => {
-  it.each([[],[{front:"a",back:"b"},{front:"c",back:"d"}],[{}]].map(cards=>({cards})))("rejects invalid card cardinality or shape $cards",async ({cards})=> {
+  it.each([
+    [],
+    [{ front: "a", back: "b" }, { front: "c", back: "d" }],
+    [{}],
+    [{ front: " ", back: "提交" }],
+    [{ front: "<b>Submit</b>", back: " \u200b\n" }]
+  ].map(cards=>({cards})))("rejects invalid card cardinality or shape $cards",async ({cards})=> {
     const fetchImpl=vi.fn(async()=>jsonResponse({cards}));
     await expect(createAiClient(fetchImpl as never).ankiCard({settings:settingsFor("glossa-backend","https://ai.test","medium"),sentence:"Submit the form.",token:{id:"t1",sentenceId:"s1",surface:"Submit",lemma:"submit",startOffset:0,endOffset:6}})).rejects.toMatchObject({payload:{reason:"invalid-response"}});
     expect(fetchImpl).toHaveBeenCalledTimes(1);

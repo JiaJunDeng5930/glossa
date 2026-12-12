@@ -6,6 +6,15 @@ export function userMessageForError(error: ErrorPayload | undefined, fallbackSer
     if (error?.code === "dictionary-choice-unavailable") return "所选词义已失效，请重新查看释义后再制卡。";
     return error?.code === "dictionary-word-not-found" ? "词典中没有这个词的释义" : "词典读取失败";
   }
+  if (service === "ai" || service === "jev") {
+    const provider = service === "ai" ? "普通 AI" : "Jev";
+    if (error?.status === 429) return `${provider} 暂时限制了请求，请稍后再试或检查可用额度。`;
+    if (error?.reason === "unauthorized") {
+      if (error.status === undefined) return `${provider} 需要 API Key，请在 Glossa 设置中填写。`;
+      if (error.status === 403) return `${provider} 拒绝了访问，请检查账号和模型权限。`;
+      return `${provider} 身份验证失败，请检查 API Key。`;
+    }
+  }
   if (service === "jev") {
     return jevMessage(error);
   }
@@ -27,9 +36,6 @@ function aiMessage(error: ErrorPayload | undefined): string {
   }
   if (error.reason === "timeout") {
     return "等待 AI 回复超时，请检查服务是否可用。";
-  }
-  if (error.reason === "unauthorized") {
-    return "AI 服务拒绝了请求，请检查 API Key 和访问权限。";
   }
   if (error.reason === "not-found") {
     return "找不到 AI 接口，请检查接口地址。";
@@ -94,7 +100,6 @@ function ankiServiceMessage(code: ErrorPayload["code"]): string {
 function jevMessage(error: ErrorPayload | undefined): string {
   if (!error || error.reason === "network") return "无法连接 Jev，请检查网络和接口地址。";
   if (error.reason === "timeout") return "等待 Jev 回复超时，请检查服务是否可用。";
-  if (error.reason === "unauthorized") return "Jev 拒绝了请求，请检查 API Key 和访问权限。";
   if (error.reason === "not-found") return "找不到 Jev 接口，请检查接口地址。";
   if (error.reason === "invalid-response") return "无法读取 Jev 返回的内容，请检查接口和模型设置。";
   return "Jev 处理请求失败，请检查服务状态。";

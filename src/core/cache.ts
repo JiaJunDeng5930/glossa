@@ -40,10 +40,12 @@ export interface CardCacheKeyInput {
   targetLang: string;
   promptVersion: string;
   sentence: string;
+  targetSpan: readonly [number, number];
 }
 
 export async function buildCardCacheKey(input: CardCacheKeyInput): Promise<string> {
-  // Card content is reusable within one sentence context; word-level duplicate history is tracked separately.
+  // Repeated spellings can have different meanings even within the same sentence.
+  // Duplicate confirmation still applies to the word as a whole.
   const sentenceHash = await hashText(input.sentence);
   return [
     "card",
@@ -51,7 +53,8 @@ export async function buildCardCacheKey(input: CardCacheKeyInput): Promise<strin
     input.targetLang,
     input.promptVersion,
     input.lemma.toLocaleLowerCase("en-US"),
-    sentenceHash
+    sentenceHash,
+    `${input.targetSpan[0]}-${input.targetSpan[1]}`
   ].join(":");
 }
 
