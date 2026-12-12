@@ -12,6 +12,15 @@ import { occurrencesFor } from "./occurrence";
 import { validateTokenForRender } from "./range";
 import { glossRefreshKey } from "./scanner";
 
+// Preserve the complete choice in the popover, accessible name and card.
+// A specialist marker or a long parenthesis should not consume the entire
+// label on a short word. Keep parentheticals that change the word itself.
+function inlineDefinition(display: string): string {
+  const core = display.replace(/^(?:(?:\[[^\]]{1,12}\]|【[^】]{1,12}】)\s*)+/, "");
+  if (!/\p{Script=Han}/u.test(core)) return display;
+  return core.replace(/^(\p{Script=Han}{2,6})\s*(?:（[^（）]{4,}）|\([^()]{4,}\))$/u, "$1");
+}
+
 export interface GlossOverlay {
   duplicateCard: ReturnType<typeof createDuplicateCardPrompt>;
   readonly hasWords: boolean;
@@ -173,10 +182,11 @@ export function createGlossOverlay(
         // Otherwise hiding the second meaning would trigger an endless resize.
         const pair = !chosenDefinition && first && gloss.display.startsWith(first + "、");
         const compact = pair && width.scrollWidth > Math.min(wrapper.clientWidth, viewportLimit);
-        return {
-          expandable: !!first || label.scrollWidth > label.clientWidth,
-          visual: compact ? width.dataset.glossaVisual!.slice(0, -gloss.display.length) + first : width.dataset.glossaVisual
-        };
+        const full = width.dataset.glossaVisual!;
+        const meaning = compact ? first : chosenDefinition ?? gloss.display;
+        const prefix = full.slice(0, -(chosenDefinition ?? gloss.display).length);
+        const visual = prefix + inlineDefinition(meaning);
+        return { expandable: !!first || visual !== full || label.scrollWidth > label.clientWidth, visual };
       });
       records.forEach((record, index) => {
         const { expandable, visual } = layout[index]!;
