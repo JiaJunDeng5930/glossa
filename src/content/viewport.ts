@@ -1,4 +1,4 @@
-import { isPermanentExclusion, isReadableText } from "./readability";
+import { composedParent, isPermanentExclusion, isReadableText } from "./readability";
 import type { ScanStats } from "./scanner";
 
 type TextParent = Element | ShadowRoot;
@@ -12,6 +12,7 @@ type TextParent = Element | ShadowRoot;
 export class ViewportText {
   private readonly intersections: IntersectionObserver;
   private observed = new WeakSet<Element>();
+  private textBranches = new WeakSet<Element>();
   private readonly visible = new Set<Element>();
   private readonly recheck = new Set<Element>();
   private readonly boxless = new Set<Element>();
@@ -39,6 +40,7 @@ export class ViewportText {
   reset(): void {
     this.intersections.disconnect();
     this.observed = new WeakSet();
+    this.textBranches = new WeakSet();
     this.visible.clear();
     this.boxless.clear();
     this.recheck.clear();
@@ -47,8 +49,8 @@ export class ViewportText {
     this.started = false;
   }
 
-  changed(mutation: MutationRecord): void {
-    if (!this.started) return;
+  changed(mutation: MutationRecord): boolean {
+    if (!this.started) return true;
     if (mutation.type === "childList") {
       for (const node of mutation.addedNodes) this.pending.add(node);
       for (const node of mutation.removedNodes) {
@@ -58,12 +60,21 @@ export class ViewportText {
     } else if (mutation.type === "characterData") {
       this.pending.add(mutation.target);
     } else if (mutation.target instanceof Element) {
+      const style = mutation.attributeName === "style" || mutation.attributeName === "class";
+      // Spinners, progress bars, and animated icons often change every frame.
+      // Their siblings' visibility is independently tracked by intersections.
+      if (style && !this.textBranches.has(mutation.target) && !mutation.target.shadowRoot) return false;
       if (this.observed.has(mutation.target)) this.recheck.add(mutation.target);
-      if (mutation.attributeName !== "style" && mutation.attributeName !== "class") this.pending.add(mutation.target);
+      if (!style) this.pending.add(mutation.target);
     }
+    return true;
   }
 
-  *nodes(stats: ScanStats, onShadowRoot?: (root: ShadowRoot) => void): Generator<Text | undefined> {
+  *nodes(
+    stats: ScanStats,
+    onShadowRoot?: (root: ShadowRoot) => void,
+    onExistingWord?: (element: HTMLElement) => void
+  ): Generator<Text | undefined> {
     if (!this.started) {
       this.started = true;
       if (this.doc.body) this.pending.add(this.doc.body);
@@ -84,8 +95,8 @@ export class ViewportText {
     const current: Text[] = [];
     for (const owner of [...this.visible, ...this.boxless]) {
       if (!owner.isConnected) { this.forget(owner); continue; }
-      this.collectDirectText(owner, current);
-      if (owner.shadowRoot) this.collectDirectText(owner.shadowRoot, current);
+      this.collectDirectText(owner, current, onExistingWord);
+      if (owner.shadowRoot) this.collectDirectText(owner.shadowRoot, current, onExistingWord);
     }
     current.sort(documentOrder);
     for (const text of current) yield accept(text);
@@ -112,6 +123,11 @@ export class ViewportText {
             }
           } else if (node instanceof Text && /[A-Za-z]/.test(node.data)) {
             const owner = node.parentElement ?? (node.parentNode instanceof ShadowRoot ? node.parentNode.host : undefined);
+            if (owner) {
+              for (let branch: Element | null = owner; branch && !this.textBranches.has(branch); branch = composedParent(branch)) {
+                this.textBranches.add(branch);
+              }
+            }
             if (owner && !this.observed.has(owner)) {
               this.observed.add(owner);
               this.intersections.observe(owner);
@@ -132,9 +148,10 @@ export class ViewportText {
     }
   }
 
-  private collectDirectText(parent: TextParent, result: Text[]): void {
+  private collectDirectText(parent: TextParent, result: Text[], onExistingWord?: (element: HTMLElement) => void): void {
     for (let child = parent.firstChild; child; child = child.nextSibling) {
       if (child instanceof Text && child.length) result.push(child);
+      else if (child instanceof HTMLElement && child.hasAttribute("data-glossa-token")) onExistingWord?.(child);
     }
   }
 

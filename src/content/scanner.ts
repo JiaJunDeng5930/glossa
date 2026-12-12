@@ -53,6 +53,7 @@ export interface ScanChunkOptions extends ScanOptions {
   onShadowRoot?: (root: ShadowRoot) => void;
   viewport?: ViewportText | undefined;
   learningUntil?: ReadonlyMap<string, number>;
+  hiddenSentences?: ReadonlyMap<string, string>;
 }
 
 export async function scanDocumentTextInChunks(
@@ -63,8 +64,16 @@ export async function scanDocumentTextInChunks(
 ): Promise<ScanStats> {
   const stats = createScanStats();
   const registry = occurrencesFor(doc);
-  const textNodes = options.viewport?.nodes(stats, options.onShadowRoot)
-    ?? (doc.body ? discoverTextNodes(doc.body, stats, options.onShadowRoot) : []);
+  // A rescan only visits unwrapped text. Count glosses already in view as
+  // well, so each small scroll cannot reveal the next copy of the same word.
+  const rendered = new Map<string, HTMLElement[]>();
+  const textNodes = options.viewport?.nodes(stats, options.onShadowRoot, wrapper => {
+    const token = registry.findFromNode(wrapper);
+    if (!token || wrapper.dataset.glossaStatus === "none") return;
+    const roots = rendered.get(token.lemma) ?? [];
+    roots.push(wrapper);
+    rendered.set(token.lemma, roots);
+  }) ?? (doc.body ? discoverTextNodes(doc.body, stats, options.onShadowRoot) : []);
   const clipping = new WeakMap<Element, ClipBox>();
   const probe = options.requireRenderableRange ? doc.createRange() : undefined;
   const shouldContinue = options.shouldContinue ?? (() => true);
@@ -153,7 +162,15 @@ export async function scanDocumentTextInChunks(
       }
       const nodeStartOffset = wordMatch.index ?? 0;
       const nodeEndOffset = nodeStartOffset + surface.length;
-      const count = lemmaCounts.get(lemma) ?? 0;
+      let count = lemmaCounts.get(lemma);
+      if (count === undefined) {
+        count = 0;
+        for (const wrapper of rendered.get(lemma) ?? []) {
+          const clip = options.requireViewportRange ? clipFor(wrapper, clipping) : undefined;
+          if (inView(wrapper.getBoundingClientRect(), clip) && ++count >= maxOccurrencesPerLemma) break;
+        }
+        lemmaCounts.set(lemma, count);
+      }
       if (count >= maxOccurrencesPerLemma && !forceRefreshKeys) {
         stats.rejectedByFrequency++;
         continue;
@@ -182,10 +199,16 @@ export async function scanDocumentTextInChunks(
         stats.rejectedByFrequency += 1;
         continue;
       }
+      const id = registry.identify(textNode, nodeStartOffset, nodeEndOffset, surface);
+      if (!forceRefresh && options.hiddenSentences?.get(id) === context.text) {
+        lemmaCounts.set(lemma, count + 1);
+        stats.rejectedByKnownWord++;
+        continue;
+      }
       const sentenceId = sentenceIdFor(context);
       const sourceFingerprint = createSourceFingerprint(text, nodeStartOffset, nodeEndOffset);
       const token: ScannedToken = {
-        id: registry.identify(textNode, nodeStartOffset, nodeEndOffset, surface),
+        id,
         sentenceId,
         surface,
         lemma,
@@ -298,15 +321,18 @@ function hasRenderableRange(
   const clip = clipping && clipFor(node, clipping);
   const rects = probe.getClientRects();
   for (let i = 0; i < rects.length; i++) {
-    const rect = rects[i]!;
-    if (rect.width <= 0 || rect.height <= 0) continue;
-    if (!clip || (Math.min(clip.right, rect.right) > Math.max(clip.left, rect.left)
-      && Math.min(clip.bottom, rect.bottom) > Math.max(clip.top, rect.top))) return true;
+    if (inView(rects[i]!, clip)) return true;
   }
   return false;
 }
 
-function clipFor(node: Text, cache: WeakMap<Element, ClipBox>): ClipBox {
+function inView(rect: DOMRect, clip?: ClipBox): boolean {
+  return rect.width > 0 && rect.height > 0 && (!clip ||
+    (Math.min(clip.right, rect.right) > Math.max(clip.left, rect.left)
+      && Math.min(clip.bottom, rect.bottom) > Math.max(clip.top, rect.top)));
+}
+
+function clipFor(node: Text | Element, cache: WeakMap<Element, ClipBox>): ClipBox {
   const doc = node.ownerDocument;
   const view = doc.defaultView;
   const ancestors: Element[] = [];

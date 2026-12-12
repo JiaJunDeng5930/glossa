@@ -2942,6 +2942,67 @@ async function installReadingPage(page: Page, html: string): Promise<void> {
   await page.addScriptTag({ type: "module", path: resolve("dist/content.js") });
 }
 
+test("ignores decorative animations and keeps visible repeated lemmas sparse through rescans", async ({ page }) => {
+  await installReadingPage(page, `
+    <style>body { height: 200vh }</style><aside><i id="spinner"></i></aside>
+    <article><p>We found a lantern again.</p><p>We found a lantern again.</p></article>
+    <p id="next" style="display:none">An unusual amphibian is here.</p>
+  `);
+  const lanterns = page.locator('[data-glossa-surface="lantern"]');
+  await expect(lanterns).toHaveCount(1);
+  const scans = () => page.evaluate(() =>
+    (Reflect.get(window, "__glossaTraceEvents") as { operation: string }[]).filter(t => t.operation === "content.scan").length);
+  await expect.poll(scans).toBeGreaterThan(0);
+  const before = await scans();
+  await page.evaluate(async () => {
+    const spinner = document.getElementById("spinner")!;
+    for (let i = 0; i < 12; i++) {
+      spinner.style.transform = "rotate(" + i + "deg)";
+      spinner.classList.toggle("active");
+      await new Promise(requestAnimationFrame);
+    }
+  });
+  expect(await scans()).toBe(before);
+  await page.locator("#next").evaluate(node => { node.style.display = "block"; });
+  await expect(page.locator('[data-glossa-surface="amphibian"]')).toBeVisible();
+  await expect(lanterns).toHaveCount(1);
+  await page.evaluate(() => window.scrollBy(0, 4));
+  await expect.poll(scans).toBeGreaterThan(before + 1);
+  await expect(lanterns).toHaveCount(1);
+});
+
+test("does not request hidden words again until their sentence or reading session changes", async ({ page }) => {
+  await page.setContent("<style>body { height: 200vh }</style><p>The quizzical is in the <em>house</em>.</p>");
+  await installChromeRuntime(page, { autoTranslateEnabled: true, translateShortcutKey: "Alt+G" });
+  await installTraceCapture(page);
+  await page.evaluate(() => {
+    type Chunk = { payload: { scanId: string; sentences: { tokens: { id: string }[] }[] } };
+    Reflect.set(window, "__glossaOnScan", ({ payload }: Chunk, emit: (value: unknown) => void) => {
+      for (const item of payload.sentences.flatMap(sentence => sentence.tokens)) {
+        emit(Reflect.get(window, "glossToken")(payload.scanId, item.id, "hidden"));
+      }
+      emit(Reflect.get(window, "glossDone")(payload.scanId));
+    });
+  });
+  await page.addScriptTag({ type: "module", path: resolve("dist/content.js") });
+  const requests = () => page.evaluate(() => {
+    type Chunk = { type: string; payload: { sentences: { tokens: { surface: string }[] }[] } };
+    return (Reflect.get(window, "__glossaMessages") as Chunk[]).filter(message => message.type === "gloss.scan.chunk")
+      .flatMap(message => message.payload.sentences.flatMap(sentence => sentence.tokens))
+      .filter(token => token.surface === "quizzical").length;
+  });
+  await expect.poll(requests).toBe(1);
+  await page.evaluate(() => window.scrollBy(0, 4));
+  await page.waitForFunction(() => (Reflect.get(window, "__glossaTraceEvents") as { operation: string }[])
+    .filter(t => t.operation === "content.scan").length > 1);
+  expect(await requests()).toBe(1);
+  await page.locator("em").evaluate(node => { node.textContent = "room"; });
+  await expect.poll(requests).toBe(2);
+  await page.keyboard.press("Alt+g");
+  await page.keyboard.press("Alt+g");
+  await expect.poll(requests).toBe(3);
+});
+
 test("long articles revisit only visible text and preserve earlier glosses after a deep jump", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 480 });
   const paragraphs = Array.from({ length: 4000 }, (_, i) =>
