@@ -18,6 +18,7 @@ export interface GlossCacheStore extends KeyValueStore<GlossCacheEntry> {
 export interface LexiconStore {
   get(key: string): Promise<VocabularyRecord | undefined>;
   getMany(keys: string[]): Promise<Map<string, VocabularyRecord>>;
+  countByState(state: VocabularyState): Promise<number>;
   listByState(state: VocabularyState): Promise<VocabularyRecord[]>;
   update(
     key: string,
@@ -257,20 +258,26 @@ function createLexiconStore(): LexiconStore {
       const db = await openDatabase();
       const tx = db.transaction("lexicon", "readwrite");
       const done = transactionDone(tx);
-      const request = tx.objectStore("lexicon").openCursor();
-      request.onsuccess = () => { const cursor = request.result; if (!cursor) return; if ((cursor.value as VocabularyRecord).state === "known") cursor.delete(); cursor.continue(); };
+      const request = tx.objectStore("lexicon").index("state").openCursor("known");
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        cursor.delete();
+        cursor.continue();
+      };
       await done;
     },
     get: store.get,
     getMany: store.getMany,
+    async countByState(state) {
+      const db = await openDatabase();
+      return requestToPromise(db.transaction("lexicon").objectStore("lexicon").index("state").count(state));
+    },
     async listByState(state) {
       const db = await openDatabase();
-      const tx = db.transaction("lexicon", "readonly");
-      const values = await requestToPromise<VocabularyRecord[]>(tx.objectStore("lexicon").getAll());
-      await transactionDone(tx);
-      return values
-        .filter((record) => record.state === state)
-        .sort((left, right) => left.lemma.localeCompare(right.lemma));
+      const index = db.transaction("lexicon").objectStore("lexicon").index("state");
+      const values = await requestToPromise<VocabularyRecord[]>(index.getAll(state));
+      return values.sort((left, right) => left.lemma.localeCompare(right.lemma));
     },
     put(record) {
       return store.put(record.key, record);
@@ -285,13 +292,16 @@ let databasePromise: Promise<IDBDatabase> | undefined;
 
 function openDatabase(): Promise<IDBDatabase> {
   databasePromise ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open("glossa", 3);
+    const request = indexedDB.open("glossa", 4);
     request.onupgradeneeded = (event) => {
       const db = request.result;
       for (const store of ["lexicon", "glossCache", "cardCache", "cardedWords"] satisfies StoreName[]) {
         if (!db.objectStoreNames.contains(store)) {
           db.createObjectStore(store);
         }
+      }
+      if (event.oldVersion < 4) {
+        request.transaction!.objectStore("lexicon").createIndex("state", "state");
       }
       if (event.oldVersion < 3) {
         const tx = request.transaction!;

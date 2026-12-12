@@ -1,5 +1,5 @@
 import { createFieldErrors, settingsFieldFeedback } from "../shared/formValidation";
-import { normalizeLemma } from "../core/state";
+import { createReadingSample } from "../shared/readingSample";
 import { diagnosticErrorFrom } from "../shared/errors";
 import {
   createRequestMessage,
@@ -18,7 +18,7 @@ import {
   type OperationState
 } from "../shared/connectionController";
 import {
-  applyAppearancePreview,
+  writeAppearance,
   applyTranslationFields,
   applyProviderChange,
   applyProviderFields,
@@ -36,12 +36,12 @@ import {
 } from "../shared/settingsForm";
 import { createSettingsDraft, type SettingsDraft } from "../shared/settingsDraft";
 import { formatShortcutFromEvent, normalizeShortcut } from "../shared/shortcut";
-import { DEFAULT_SETTINGS, type AiSettings, type AnkiSettings, type GlossaSettings, type VocabularyRecord } from "../shared/types";
+import { DEFAULT_SETTINGS, type AiSettings, type AnkiSettings, type GlossaSettings } from "../shared/types";
 import { userMessageForError } from "../shared/userMessages";
 import { createAnkiClient } from "../shared/services/ankiClient";
 import { createJevClient } from "../shared/services/jevClient";
 import { createAiClient } from "../shared/services/aiClient";
-import { createKnownWordsOperationLane } from "./knownWordsOperationLane";
+import { installKnownWords } from "./knownWords";
 
 const form = document.querySelector<HTMLFormElement>("#settings-form")!;
 form.inert = true;
@@ -49,9 +49,7 @@ const statusOutput = document.querySelector<HTMLOutputElement>("#status")!;
 const saveButton = document.querySelector<HTMLButtonElement>("#save-settings")!;
 const retrySettingsButton = document.querySelector<HTMLButtonElement>("#retry-settings")!;
 const catalogHelp = document.querySelector<HTMLElement>("#anki-catalog-help")!;
-const knownWordsSearch = document.querySelector<HTMLInputElement>("#known-words-search")!;
-const knownWordsSearchSummary = document.querySelector<HTMLOutputElement>("#known-words-search-summary")!;
-let knownWordsRecords: VocabularyRecord[] = [];
+const vocabulary = installKnownWords();
 let settingsLoadState: "loading" | "error" | "ready" = "loading";
 const fieldErrors = createFieldErrors(form);
 let validationMessage = "";
@@ -60,10 +58,10 @@ const shortcutCapture = document.querySelector<HTMLButtonElement>("#shortcut-cap
 const translateShortcutCapture = document.querySelector<HTMLButtonElement>("#translate-shortcut-capture")!;
 const shortcutCaptureError = document.querySelector<HTMLElement>("#shortcut-capture-error")!;
 const translateShortcutCaptureError = document.querySelector<HTMLElement>("#translate-shortcut-capture-error")!;
-const glossPreview = document.querySelector<HTMLElement>("#gloss-preview")!;
-const glossPreviewLabels = Array.from(document.querySelectorAll<HTMLElement>(".preview-gloss"));
-const glossPreviewSuccessLabels = Array.from(document.querySelectorAll<HTMLElement>(".preview-gloss-success"));
-const glossPreviewErrorLabels = Array.from(document.querySelectorAll<HTMLElement>(".preview-gloss-error"));
+const previewDark = document.querySelector<HTMLButtonElement>("#preview-dark")!;
+const contrastStatus = document.querySelector<HTMLOutputElement>("#contrast-status")!;
+const cacheStatus = document.querySelector<HTMLOutputElement>("#cache-status")!;
+const glossPreview = createReadingSample(document.getElementById("gloss-preview")!);
 const glossBackgroundOpacityInput = form.elements.namedItem("glossBackgroundOpacity") as HTMLInputElement;
 const glossBackgroundOpacityValue = document.querySelector<HTMLOutputElement>("#gloss-background-opacity-value")!;
 const knownWordListSelect = form.elements.namedItem("knownWordList") as HTMLSelectElement;
@@ -80,21 +78,8 @@ const ankiStatus = document.querySelector<HTMLOutputElement>("#anki-status")!;
 const resetGlossPromptButton = document.querySelector<HTMLButtonElement>("#reset-gloss-prompt")!;
 const resetAnkiPromptButton = document.querySelector<HTMLButtonElement>("#reset-anki-prompt")!;
 const clearGlossCacheButton = document.querySelector<HTMLButtonElement>("#clear-gloss-cache")!;
-const openKnownWordsButton = document.querySelector<HTMLButtonElement>("#open-known-words")!;
-const closeKnownWordsButton = document.querySelector<HTMLButtonElement>("#close-known-words")!;
-const clearKnownWordsButton = document.querySelector<HTMLButtonElement>("#clear-known-words")!;
-const knownWordsDialog = document.querySelector<HTMLDialogElement>("#known-words-dialog")!;
-const knownWordsSummary = document.querySelector<HTMLElement>("#known-words-summary")!;
-const knownWordsNav = document.querySelector<HTMLElement>("#known-words-nav")!;
-const knownWordForm = document.querySelector<HTMLFormElement>("#known-word-form")!;
-const knownWordInput = document.querySelector<HTMLInputElement>("#known-word-input")!;
-const addKnownWordButton = document.querySelector<HTMLButtonElement>("#add-known-word")!;
-const knownWordsStatus = document.querySelector<HTMLOutputElement>("#known-words-status")!;
-const knownWordsList = document.querySelector<HTMLElement>("#known-words-list")!;
 const providerSelect = form.elements.namedItem("provider") as HTMLSelectElement;
 const reasoningSelect = form.elements.namedItem("reasoningEffort") as HTMLSelectElement;
-const ALPHABET = "abcdefghijklmnopqrstuvwxyz".split("");
-
 let draft: SettingsDraft | undefined;
 let jevController: ReturnType<typeof createConnectionController<GlossaSettings>> | undefined;
 let aiController: ReturnType<typeof createConnectionController<GlossaSettings>> | undefined;
@@ -105,25 +90,28 @@ let pendingShortcut = "";
 let providerBeforeInput: AiSettings["provider"] | undefined;
 let formValidationError = false;
 const ankiFeedback = createFeedbackChannel();
-let knownWordsViewRevision = 0;
-const knownWordsOperationLane = createKnownWordsOperationLane();
-
 populateProviderSelect(providerSelect);
 populateReasoningEffortSelect(reasoningSelect);
 populateKnownWordSelect(knownWordListSelect);
-setupSectionNavigation();
+const navigation = setupSectionNavigation();
 setSaveState("clean");
 installStorageListener();
 void loadSettings();
 retrySettingsButton.addEventListener("click", () => void loadSettings());
-knownWordsSearch.addEventListener("input", () => renderKnownWords(knownWordsRecords));
-
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   void persistForm();
 });
 
 form.addEventListener("input", editDraftFromForm);
+document.getElementById("reset-appearance")!.addEventListener("click", () => {
+  writeAppearance(form, DEFAULT_SETTINGS.appearance);
+  editDraftFromForm();
+});
+previewDark.addEventListener("click", () => {
+  previewDark.setAttribute("aria-pressed", String(previewDark.getAttribute("aria-pressed") !== "true"));
+  if (draft) updatePreview(draft.value);
+});
 
 providerSelect.addEventListener("input", () => {
   providerBeforeInput = draft?.value.ai.provider;
@@ -162,35 +150,28 @@ resetAnkiPromptButton.addEventListener("click", () => {
 });
 clearGlossCacheButton.addEventListener("click", () => void clearGlossCache());
 
-openKnownWordsButton.addEventListener("click", () => {
-  knownWordsDialog.showModal();
-  const viewRevision = ++knownWordsViewRevision;
-  void knownWordsOperationLane.run(() => refreshKnownWords("", viewRevision));
-});
-closeKnownWordsButton.addEventListener("click", () => {
-  knownWordsViewRevision += 1;
-  knownWordsDialog.close();
-});
-knownWordForm.addEventListener("submit", (event) => {
-  event.preventDefault();
-  void knownWordsOperationLane.run(() => addKnownWord(knownWordsViewRevision));
-});
-clearKnownWordsButton.addEventListener("click", () => {
-  void knownWordsOperationLane.run(() => clearKnownWords(knownWordsViewRevision));
-});
-knownWordsNav.addEventListener("click", (event) => {
-  const button = (event.target as Element).closest<HTMLButtonElement>("button[data-letter]");
-  if (button?.dataset.letter) {
-    document.querySelector<HTMLElement>(`#known-words-${button.dataset.letter}`)?.scrollIntoView({ block: "start" });
-  }
-});
-
 shortcutCapture.addEventListener("click", () => startShortcutCapture("shortcutKey", shortcutCapture));
 translateShortcutCapture.addEventListener("click", () => startShortcutCapture("translateShortcutKey", translateShortcutCapture));
 document.addEventListener("keydown", (event) => {
-  if (!capturingShortcutName) return;
+  if (event.isComposing) return;
+  if (!capturingShortcutName) {
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "s"
+      && !document.querySelector("dialog[open]")) {
+      event.preventDefault();
+      if (!event.repeat && !saveButton.disabled) void persistForm();
+    }
+    return;
+  }
+  if (event.key === "Tab") {
+    cancelShortcutCapture();
+    return;
+  }
   event.preventDefault();
   event.stopPropagation();
+  if (event.key === "Escape") {
+    cancelShortcutCapture();
+    return;
+  }
   pendingShortcut = formatShortcutFromEvent(event);
   shortcutButtonFor(capturingShortcutName).textContent = pendingShortcut;
   if (!isModifierKey(event.key)) finishShortcutCapture();
@@ -202,6 +183,18 @@ document.addEventListener("keyup", (event) => {
   if (isModifierKey(event.key)) finishShortcutCapture();
 });
 
+for (const button of [shortcutCapture, translateShortcutCapture]) button.addEventListener("blur", cancelShortcutCapture);
+
+function cancelShortcutCapture(): void {
+  if (!capturingShortcutName) return;
+  const button = shortcutButtonFor(capturingShortcutName);
+  button.textContent = readFormInput(form, capturingShortcutName);
+  delete button.dataset.capturing;
+  shortcutErrorFor(capturingShortcutName).textContent = "";
+  capturingShortcutName = undefined;
+  pendingShortcut = "";
+}
+
 function editDraftFromForm(event?: Event): void {
   const control = event?.target;
   syncDraftFromForm(false, control instanceof HTMLInputElement || control instanceof HTMLSelectElement || control instanceof HTMLTextAreaElement ? control.name : undefined);
@@ -211,7 +204,13 @@ function syncDraftFromForm(focusError = false, editedControl?: string): GlossaSe
   if (!draft) return undefined;
   let next: GlossaSettings;
   try {
-    next = readSettingsForm(form, draft.value);
+    const mode = readFormInput(form, "translationMode");
+    const active = (Object.keys(draft.value) as (keyof GlossaSettings)[]).filter(field => {
+      if (field === "jev") return mode === "dictionary-jev";
+      if (field === "ai" || field === "modelVersion" || field === "prompts") return mode !== "dictionary";
+      return true;
+    });
+    next = readSettingsForm(form, draft.value, active);
   } catch (error) {
     markFormInvalid(error, focusError, editedControl);
     return undefined;
@@ -224,9 +223,9 @@ function syncDraftFromForm(focusError = false, editedControl?: string): GlossaSe
   updatePreview(draft.value);
   updateControllers(draft.value);
   if (wasInvalid) {
-    setStatus("", "");
     setSaveState(draft.saving ? "saving" : draft.dirty ? "dirty" : "clean");
   }
+  if (!draft.saving) setStatus(draft.dirty ? "有未保存的更改" : "", draft.dirty ? "dirty" : "");
   return draft.value;
 }
 
@@ -295,11 +294,12 @@ async function loadSettings(): Promise<void> {
     setAnkiSelectsEnabled(false);
     updatePreview(settings);
     createControllers(settings);
+    updateControllers(settings);
     settingsLoadState = "ready";
     form.inert = false;
     setSaveState("clean");
     setStatus("", "");
-    void knownWordsOperationLane.run(() => refreshKnownWords());
+    void vocabulary.loadCount();
   } catch {
     settingsLoadState = "error";
     saveButton.disabled = true;
@@ -340,6 +340,7 @@ function createControllers(settings: GlossaSettings): void {
 
 function updateControllers(settings: GlossaSettings): void {
   applyTranslationFields(form, settings);
+  navigation.syncMode(settings.translation.mode);
   aiController?.updateSettings(settings);
   jevController?.updateSettings(settings);
   ankiController?.updateSettings(settings.anki);
@@ -474,7 +475,10 @@ async function persistForm(): Promise<void> {
   setStatus("正在保存…", "pending");
   try {
     await draft.save();
-    if (!syncDraftFromForm() || formValidationError) return;
+    if (formValidationError) {
+      setSaveState("error");
+      return;
+    }
     writeSettingsForm(form, draft.value);
     shortcutCapture.textContent = draft.value.shortcutKey;
     translateShortcutCapture.textContent = draft.value.translateShortcutKey;
@@ -508,10 +512,26 @@ function setSaveState(state: SettingsSaveState): void {
 }
 
 function updatePreview(settings: GlossaSettings): void {
-  applyAppearancePreview({ preview: glossPreview, labels: glossPreviewLabels, successLabels: glossPreviewSuccessLabels, errorLabels: glossPreviewErrorLabels }, settings.appearance);
+  glossPreview.setAppearance(settings.appearance);
+  const { textColor, backgroundColor, backgroundOpacity } = settings.appearance;
+  const page = previewDark.getAttribute("aria-pressed") === "true" ? "#212324" : "#fffdf8";
+  const contrast = labelContrast(textColor, backgroundColor, backgroundOpacity, page);
+  contrastStatus.value = contrast < 4.5 ? "这组颜色在当前背景下不易看清，试试换文字颜色或提高背景不透明度。" : "";
   const opacityPercent = `${Math.round(settings.appearance.backgroundOpacity * 100)}%`;
   glossBackgroundOpacityValue.value = opacityPercent;
   glossBackgroundOpacityInput.setAttribute("aria-valuetext", opacityPercent);
+}
+
+function labelContrast(text: string, background: string, opacity: number, page: string): number {
+  const channel = (hex: string, i: number) => Number.parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16) / 255;
+  const luminance = (color: string, alpha: number) =>
+    [0.2126, 0.7152, 0.0722].reduce((sum, weight, i) => {
+      const value = channel(color, i) * alpha + channel(page, i) * (1 - alpha);
+      return sum + weight * (value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
+    }, 0);
+  const foreground = luminance(text, 1);
+  const blended = luminance(background, opacity);
+  return (Math.max(foreground, blended) + .05) / (Math.min(foreground, blended) + .05);
 }
 
 async function resetCardHistory(): Promise<void> {
@@ -531,134 +551,20 @@ async function resetCardHistory(): Promise<void> {
 }
 
 async function clearGlossCache(): Promise<void> {
-  setStatus("", "");
+  clearGlossCacheButton.disabled = true;
+  cacheStatus.value = "正在清空…";
+  cacheStatus.dataset.state = "pending";
   try {
     const response = await request(createRequestMessage("options", "gloss.cache.clear", {}));
     expectResponse(response, "gloss.cache.cleared");
-    setStatus("释义缓存已清空", "success");
+    cacheStatus.value = "释义缓存已清空";
+    cacheStatus.dataset.state = "success";
   } catch (error) {
-    setStatus(userMessageForError(diagnosticErrorFrom(error, { reason: "runtime", message: "翻译缓存清空失败", service: "runtime" }).payload, "runtime"), "error");
-  }
-}
-
-async function refreshKnownWords(successStatus = "", viewRevision = knownWordsViewRevision): Promise<void> {
-  try {
-    const response = await request(createRequestMessage("options", "known.words.list", {}));
-    const records = expectResponse(response, "known.words.list.result").payload.records;
-    if (viewRevision !== knownWordsViewRevision) return;
-    knownWordsRecords = records;
-    clearKnownWordsButton.disabled = records.length === 0;
-    renderKnownWords(records);
-    setKnownWordsStatus(successStatus, successStatus ? "success" : "");
-  } catch {
-    if (viewRevision !== knownWordsViewRevision) return;
-    knownWordsSummary.textContent = "词汇读取失败。";
-    setKnownWordsStatus("词汇读取失败，请重试", "error");
-  }
-}
-
-async function addKnownWord(viewRevision: number): Promise<void> {
-  const lemma = normalizeLemma(knownWordInput.value);
-  if (!/^[a-z]+(?:['-][a-z]+)*$/i.test(lemma)) {
-    setKnownWordsStatus("请输入一个英文单词，可包含连字符或撇号", "error");
-    return;
-  }
-  addKnownWordButton.disabled = true;
-  setKnownWordsStatus("正在添加…", "pending");
-  try {
-    const response = await request(createRequestMessage("options", "known.words.add", { lemma }));
-    expectResponse(response, "known.words.changed");
-    knownWordInput.value = "";
-    await refreshKnownWords("已添加", viewRevision);
-  } catch {
-    setKnownWordsStatus("词汇操作失败，请重试", "error");
+    cacheStatus.value = userMessageForError(diagnosticErrorFrom(error, { reason: "runtime", message: "翻译缓存清空失败", service: "runtime" }).payload, "runtime");
+    cacheStatus.dataset.state = "error";
   } finally {
-    addKnownWordButton.disabled = false;
+    clearGlossCacheButton.disabled = false;
   }
-}
-
-function renderKnownWords(records: VocabularyRecord[]): void {
-  knownWordsSummary.textContent = records.length > 0 ? `共 ${records.length} 个已掌握词汇。` : "当前没有已掌握词汇。";
-  const query = knownWordsSearch.value.trim().toLowerCase();
-  const filtered = records.filter((record) => record.lemma.toLowerCase().includes(query));
-  knownWordsSearchSummary.value = query ? `找到 ${filtered.length} 个词汇，共 ${records.length} 个。` : `共 ${records.length} 个已掌握词汇。`;
-  const groups = new Map<string, VocabularyRecord[]>();
-  for (const record of filtered) {
-    const initial = record.lemma.charAt(0).toLowerCase();
-    const letter = ALPHABET.includes(initial) ? initial : "z";
-    const group = groups.get(letter) ?? [];
-    group.push(record);
-    groups.set(letter, group);
-  }
-  const letters = ALPHABET.filter((letter) => groups.has(letter));
-  populateKnownWordsNav(letters);
-  if (filtered.length === 0) {
-    const empty = document.createElement("p");
-    empty.className = "field-help known-words-empty";
-    empty.textContent = query ? "没有匹配的词汇，请修改搜索内容。" : "当前没有已掌握词汇。";
-    knownWordsList.replaceChildren(empty);
-    return;
-  }
-  knownWordsList.replaceChildren(...letters.map((letter) => renderKnownWordsSection(letter, groups.get(letter)!)));
-}
-
-function renderKnownWordsSection(letter: string, records: VocabularyRecord[]): HTMLElement {
-  const section = document.createElement("section");
-  section.id = `known-words-${letter}`;
-  section.className = "known-words-section";
-  const heading = document.createElement("h3");
-  heading.textContent = letter.toUpperCase();
-  section.append(heading);
-  section.append(...records.map((record) => {
-    const row = document.createElement("div");
-    row.className = "known-word-row";
-    row.setAttribute("role", "listitem");
-    const word = document.createElement("span");
-    word.textContent = record.lemma;
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.textContent = "移除";
-    remove.addEventListener("click", () => void knownWordsOperationLane.run(() => removeKnownWord(record.lemma, knownWordsViewRevision)));
-    row.append(word, remove);
-    return row;
-  }));
-  return section;
-}
-
-async function removeKnownWord(lemma: string, viewRevision: number): Promise<void> {
-  setKnownWordsStatus("正在移除…", "pending");
-  try {
-    const response = await request(createRequestMessage("options", "known.words.remove", { lemma }));
-    expectResponse(response, "known.words.changed");
-    await refreshKnownWords("已移除", viewRevision);
-  } catch {
-    setKnownWordsStatus("词汇操作失败，请重试", "error");
-  }
-}
-
-async function clearKnownWords(viewRevision: number): Promise<void> {
-  if (!window.confirm("要清空所有已掌握词汇吗？除基础词表中的词以外，这些词之后会重新显示释义。Anki 卡片和制卡记录会保留。")) return;
-  clearKnownWordsButton.disabled = true;
-  setKnownWordsStatus("正在清空…", "pending");
-  try {
-    const response = await request(createRequestMessage("options", "known.words.clear", {}));
-    expectResponse(response, "known.words.changed");
-    await refreshKnownWords("已清空", viewRevision);
-  } catch {
-    setKnownWordsStatus("词汇操作失败，请重试", "error");
-    clearKnownWordsButton.disabled = false;
-  }
-}
-
-function populateKnownWordsNav(letters: string[]): void {
-  knownWordsNav.hidden = letters.length === 0;
-  knownWordsNav.replaceChildren(...letters.map((letter) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.dataset.letter = letter;
-    button.textContent = letter.toUpperCase();
-    return button;
-  }));
 }
 
 function setJevStatus(value: string, state: "pending" | "success" | "error" | "" = value ? "error" : ""): void {
@@ -676,15 +582,11 @@ function setAnkiStatus(value: string, state: "pending" | "success" | "error" | "
   ankiStatus.dataset.state = state;
 }
 
-function setKnownWordsStatus(value: string, state: "pending" | "success" | "error" | "" = value ? "error" : ""): void {
-  knownWordsStatus.value = value;
-  knownWordsStatus.dataset.state = state;
-}
-
 function startShortcutCapture(name: "shortcutKey" | "translateShortcutKey", button: HTMLButtonElement): void {
   capturingShortcutName = name;
   pendingShortcut = "";
   shortcutErrorFor(name).textContent = "";
+  button.dataset.capturing = "";
   button.textContent = "按下快捷键";
   button.focus();
 }
@@ -698,6 +600,7 @@ function finishShortcutCapture(): void {
     pendingShortcut = "";
     return;
   }
+  delete shortcutButtonFor(capturingShortcutName).dataset.capturing;
   setFormInput(form, capturingShortcutName, pendingShortcut);
   shortcutButtonFor(capturingShortcutName).textContent = pendingShortcut;
   shortcutErrorFor(capturingShortcutName).textContent = "";
@@ -718,21 +621,32 @@ function shortcutErrorFor(name: "shortcutKey" | "translateShortcutKey"): HTMLEle
   return name === "shortcutKey" ? shortcutCaptureError : translateShortcutCaptureError;
 }
 
-function setupSectionNavigation(): void {
+function setupSectionNavigation() {
+  const select = document.querySelector<HTMLSelectElement>("#section-select")!;
+  const header = document.querySelector<HTMLElement>(".workspace-header")!;
   const entries = Array.from(document.querySelectorAll<HTMLAnchorElement>(".section-nav a[href^='#']")).flatMap((link) => {
     const section = document.getElementById(link.hash.slice(1));
     return section ? [{ link, section }] : [];
   });
-  if (entries.length === 0) return;
+  let visible = entries;
+  let currentMode: string | undefined;
+  select.addEventListener("change", () => {
+    const entry = visible.find(entry => entry.section.id === select.value);
+    if (!entry) return;
+    entry.link.click();
+    const heading = entry.section.querySelector("h2")!;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  });
   let animationFrame: number | undefined;
   const render = (): void => {
     animationFrame = undefined;
     const atDocumentEnd = window.scrollY > 0 && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
-    let activeEntry = atDocumentEnd ? entries.at(-1)! : entries[0]!;
+    let activeEntry = atDocumentEnd ? visible.at(-1)! : visible[0]!;
     if (!atDocumentEnd) {
       const readingMarker = Math.min(window.innerHeight * 0.32, 240);
       let activeTop = Number.NEGATIVE_INFINITY;
-      for (const entry of entries) {
+      for (const entry of visible) {
         const sectionTop = entry.section.getBoundingClientRect().top;
         if (sectionTop > readingMarker) break;
         if (sectionTop > activeTop) {
@@ -741,6 +655,8 @@ function setupSectionNavigation(): void {
         }
       }
     }
+    if (activeEntry.link.hasAttribute("aria-current") && select.value === activeEntry.section.id) return;
+    select.value = activeEntry.section.id;
     for (const entry of entries) {
       if (entry === activeEntry) entry.link.setAttribute("aria-current", "location");
       else entry.link.removeAttribute("aria-current");
@@ -752,5 +668,20 @@ function setupSectionNavigation(): void {
   window.addEventListener("scroll", scheduleRender, { passive: true });
   window.addEventListener("resize", scheduleRender);
   window.addEventListener("hashchange", scheduleRender);
-  render();
+  new ResizeObserver(() => {
+    document.documentElement.style.scrollPaddingTop = header.offsetHeight + "px";
+    scheduleRender();
+  }).observe(header);
+  return {
+    syncMode(mode: string) {
+      if (mode === currentMode) return;
+      currentMode = mode;
+      for (const field of document.querySelectorAll<HTMLElement>("[data-online-settings]")) {
+        field.hidden = mode === "dictionary";
+      }
+      visible = entries.filter(entry => !entry.section.hidden);
+      select.replaceChildren(...visible.map(({ link, section }) => new Option(link.textContent!, section.id)));
+      render();
+    }
+  };
 }

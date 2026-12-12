@@ -1,5 +1,4 @@
-import { chromium, expect, test, type BrowserContext, type CDPSession, type Page, type Worker } from "@playwright/test";
-import { resolve } from "node:path";
+import { expect, test, type BrowserContext, type CDPSession, type Page } from "@playwright/test";
 import { createOptionsMessage } from "../../src/shared/messages";
 import {
   launchExtensionFixture,
@@ -10,19 +9,9 @@ import {
 } from "../helpers/extensionFixture";
 
 test("extension service worker handles settings and card-history reset after restart", async () => {
-  const extensionPath = resolve("dist");
-  const context = await chromium.launchPersistentContext("", {
-    channel: "chromium",
-    headless: true,
-    args: [
-      `--disable-extensions-except=${extensionPath}`,
-      `--load-extension=${extensionPath}`
-    ]
-  });
-
+  const fixture = await launchExtensionFixture();
+  const { context, extensionId, worker: serviceWorker } = fixture;
   try {
-    const serviceWorker = await waitForExtensionWorker(context);
-    const extensionId = new URL(serviceWorker.url()).host;
     const seedPage = await context.newPage();
     await seedPage.goto(`chrome-extension://${extensionId}/manifest.json`);
     await seedCardHistory(seedPage);
@@ -64,7 +53,7 @@ test("extension service worker handles settings and card-history reset after res
     await expect(page.locator("#anki-status")).toHaveText("制卡记录已重置，Anki 中已有的卡片已保留");
     await expect.poll(() => readCardHistory(page)).toEqual({ cardCache: 0, cardedWords: 0, noteIds: 0 });
   } finally {
-    await context.close();
+    await fixture.close();
   }
 });
 
@@ -89,7 +78,12 @@ test("extension worker upgrades legacy IndexedDB state during a real restart", a
     });
 
     const snapshot = await readExtensionDatabase(page);
-    expect(snapshot.version).toBe(3);
+    expect(snapshot.version).toBe(4);
+    const count = await sendExtensionMessage(page, createOptionsMessage("known.words.count", {}));
+    expect(count).toMatchObject({
+      type: "known.words.count.result",
+      payload: { count: snapshot.lexicon.filter(record => record.state === "known").length }
+    });
     expect(snapshot.cardCache).toHaveLength(0);
 
     const migrated = snapshot.lexicon.find((record) => record.key === seed.historyKey);
@@ -201,18 +195,6 @@ async function requestSettings(page: Page): Promise<{ type: string; requestId: s
   });
 }
 
-async function waitForExtensionWorker(context: BrowserContext): Promise<Worker> {
-  const existing = context.serviceWorkers().find((worker) => worker.url().startsWith("chrome-extension://"));
-  if (existing) {
-    return existing;
-  }
-  const worker = await context.waitForEvent("serviceworker");
-  if (!worker.url().startsWith("chrome-extension://")) {
-    return waitForExtensionWorker(context);
-  }
-  return worker;
-}
-
 async function stopServiceWorker(context: BrowserContext, page: Page, scriptUrl: string): Promise<void> {
   const session = await context.newCDPSession(page);
   try {
@@ -244,3 +226,41 @@ async function waitForRunningServiceWorkerVersion(session: CDPSession, scriptUrl
     });
   });
 }
+
+test("the vocabulary index upgrades v3 without changing card history, the cache or active learning", async () => {
+  const fixture = await launchExtensionFixture();
+  try {
+    const page = await openExtensionOriginPage(fixture.context, fixture.extensionOrigin);
+    await page.evaluate(() => new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open("glossa", 3);
+      open.onupgradeneeded = () => {
+        for (const name of ["lexicon", "glossCache", "cardCache", "cardedWords"]) open.result.createObjectStore(name);
+      };
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction(Array.from(db.objectStoreNames), "readwrite");
+        for (const [lemma, state] of [["harbor", "known"], ["gale", "known"], ["fog", "learning_active"], ["shore", "ignored"]]) {
+          const key = "en:" + lemma;
+          tx.objectStore("lexicon").put({ key, lang: "en", lemma, surface: lemma, state }, key);
+        }
+        tx.objectStore("cardedWords").put({ key: "en:fog", lang: "en", lemma: "fog", createdAt: 100 }, "en:fog");
+        tx.objectStore("cardCache").put({ front: "fog", back: "雾" }, "fog");
+        tx.objectStore("glossCache").put({ targetText: "fog", display: "雾", createdAt: 123 }, "fog");
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => reject(tx.error);
+      };
+    }));
+    const count = async () => sendExtensionMessage(page, createOptionsMessage("known.words.count", {}));
+    expect(await count()).toMatchObject({ type: "known.words.count.result", payload: { count: 2 } });
+    expect(await sendExtensionMessage(page, createOptionsMessage("known.words.clear", {}))).toMatchObject({ type: "known.words.changed" });
+    expect(await count()).toMatchObject({ payload: { count: 0 } });
+    const snapshot = await readExtensionDatabase(page);
+    expect(snapshot.lexicon.map(record => record.lemma)).toEqual(["fog", "shore"]);
+    expect(snapshot.cardedWords).toMatchObject([{ key: "en:fog", createdAt: 100 }]);
+    expect(snapshot.cardCache).toMatchObject([{ front: "fog", back: "雾" }]);
+    expect(snapshot.glossCache).toMatchObject([{ targetText: "fog", display: "雾", createdAt: 123 }]);
+  } finally {
+    await fixture.close();
+  }
+});

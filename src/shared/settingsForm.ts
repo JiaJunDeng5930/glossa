@@ -13,13 +13,6 @@ import {
 type SettingsControl = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 export type TestState = "idle" | "loading" | "success" | "error";
 
-export interface AppearancePreviewTargets {
-  preview: HTMLElement;
-  labels: HTMLElement[];
-  successLabels: HTMLElement[];
-  errorLabels: HTMLElement[];
-}
-
 const NUMBER_CONTROLS: Record<string, { rule: SettingsNumberRule; units: number }> = {
   learningWindowDays: { rule: SETTINGS_RULES.learningWindowDays, units: 1 },
   glossCacheTtlHours: { rule: SETTINGS_RULES.glossCacheTtlMs, units: 3_600_000 },
@@ -235,22 +228,6 @@ export function populateKnownWordSelect(select: HTMLSelectElement): void {
   }));
 }
 
-export function applyAppearancePreview(targets: AppearancePreviewTargets, appearance: AppearanceSettings): void {
-  targets.preview.style.fontFamily = appearance.fontFamily;
-  for (const label of targets.labels) {
-    label.style.color = appearance.textColor;
-    label.style.backgroundColor = hexToRgb(appearance.backgroundColor, appearance.backgroundOpacity);
-    label.style.fontFamily = appearance.fontFamily;
-    label.style.fontSize = `${appearance.fontSize}px`;
-  }
-  for (const label of targets.successLabels) {
-    label.style.backgroundColor = hexToRgb(appearance.cardSuccessBackgroundColor, appearance.backgroundOpacity);
-  }
-  for (const label of targets.errorLabels) {
-    label.style.backgroundColor = hexToRgb(appearance.cardErrorBackgroundColor, appearance.backgroundOpacity);
-  }
-}
-
 export function setTestState(button: HTMLButtonElement, state: TestState): void {
   button.dataset.state = state;
   button.disabled = state === "loading";
@@ -338,15 +315,6 @@ function optionalFormControl(form: HTMLFormElement, name: string): SettingsContr
 
 function secondsToMs(value: string): number { return Number(value) * 1000; }
 function hoursToMs(value: string): number { return Number(value) * 3600000; }
-
-function hexToRgb(hex: string, alpha: number): string {
-  const normalized = hex.replace("#", "");
-  const value = Number.parseInt(normalized, 16);
-  const red = (value >> 16) & 255;
-  const green = (value >> 8) & 255;
-  const blue = value & 255;
-  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
-}
 
 export function applyTranslationFields(form: HTMLFormElement, settings: GlossaSettings): void {
   for (const element of form.querySelectorAll<HTMLElement>("[data-local-settings]")) {

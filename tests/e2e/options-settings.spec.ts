@@ -85,9 +85,18 @@ test("options preserves fractional appearance values and renders the live previe
 
   await expect(page.locator("input[name=glossBackgroundOpacity]")).toHaveValue("0.94");
   await expect(page.locator("#gloss-background-opacity-value")).toHaveText("94%");
-  await expect(page.locator(".preview-gloss").first()).toHaveCSS("color", "rgb(255, 85, 0)");
-  await expect(page.locator(".preview-gloss").first()).toHaveCSS("font-size", "12.5px");
-  await expect(page.locator(".preview-gloss-success")).toHaveCSS("background-color", "rgba(34, 136, 51, 0.94)");
+  const labels = page.locator("#gloss-preview [data-glossa-token-label]");
+  await expect(labels.first()).toHaveCSS("color", "rgb(255, 85, 0)");
+  await expect(labels.first()).toHaveCSS("font-size", "12.5px");
+  const success = page.locator("#gloss-preview [data-glossa-feedback=card-success] [data-glossa-token-label]");
+  const pixel = await success.evaluate(node => {
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = getComputedStyle(node).backgroundColor;
+    context.fillRect(0, 0, 1, 1);
+    return Array.from(context.getImageData(0, 0, 1, 1).data);
+  });
+  expect(pixel).toEqual([34, 136, 51, Math.round(.94 * 255)]);
   expect(await page.locator("input[name=glossBackgroundOpacity]").evaluate((input) => (input as HTMLInputElement).validity.valid)).toBe(true);
 
   await page.locator("#save-settings").click();
@@ -371,7 +380,7 @@ for (const width of [1440, 390, 320]) {
     await loadOptions(page);
     if (process.env.GLOSSA_SCREENSHOT_DIR) {
       await page.screenshot({ path: `${process.env.GLOSSA_SCREENSHOT_DIR}/normal-${width}.png`, fullPage: true });
-      await page.locator(".settings-grid").screenshot({ path: `${process.env.GLOSSA_SCREENSHOT_DIR}/ai-anki-${width}.png` });
+      await page.locator("#anki-section").screenshot({ path: `${process.env.GLOSSA_SCREENSHOT_DIR}/ai-anki-${width}.png` });
     }
     await page.locator("textarea[name=ankiPrompt]").fill("Updated card prompt");
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
@@ -442,4 +451,87 @@ test("options keeps clear known words pending while searching cached records", a
   expect(confirmations).toBe(1);
   const requests = await page.evaluate(() => (Reflect.get(window, "__glossaUiFixture") as { requests: Array<{ type: string }> }).requests);
   expect(requests.filter((request) => request.type === "known.words.clear")).toHaveLength(1);
+});
+
+test("a large vocabulary is counted without transferring the records and remains searchable across pages", async ({ page }) => {
+  const word = (n: number) => "vocab" + n.toString(26).padStart(4, "0").replace(/[0-9a-p]/g, key => String.fromCharCode(97 + parseInt(key, 26)));
+  const records = Array.from({ length: 12_000 }, (_, i) => {
+    const lemma = i === 0 ? "alpha" : word(i);
+    return { key: "en:" + lemma, lang: "en", lemma, surface: lemma, state: "known" as const };
+  });
+  await loadOptionsHtml(page);
+  await installUiRuntime(page, { knownRecords: records });
+  await page.addScriptTag({ path: resolve("dist/options.js"), type: "module" });
+  await expect(page.locator("#known-words-summary")).toContainText("12,000");
+  const messages = await page.evaluate(() =>
+    (Reflect.get(window, "__glossaUiFixture") as { requests: { type: string }[] }).requests.map(request => request.type));
+  expect(messages).toContain("known.words.count");
+  expect(messages).not.toContain("known.words.list");
+  await expect(page.locator(".known-word-row")).toHaveCount(0);
+  await page.locator("#open-known-words").click();
+  await expect(page.locator("#known-words-search")).toBeFocused();
+  const rows = page.locator(".known-word-row");
+  await expect(rows.first()).toContainText("alpha");
+  expect(await rows.count()).toBeLessThan(100);
+  const firstPageSize = await rows.count();
+  await page.locator("#words-next").click();
+  await expect(rows.first()).toContainText(word(firstPageSize));
+  await page.locator("#known-words-nav [data-letter=a]").click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("alpha");
+  const last = word(records.length - 1);
+  await page.locator("#known-words-search").fill(last.toUpperCase());
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText(last);
+  await rows.getByRole("button", { name: "移除 " + last }).click();
+  await expect(page.locator("#known-words-status")).toHaveText("已移除");
+  await expect(rows).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#open-known-words")).toBeFocused();
+  await expect(page.locator("#known-words-summary")).toContainText("11,999");
+});
+
+test("the mobile chapter menu follows the selected service and keyboard saves keep working", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await loadOptions(page, { ...DEFAULT_SETTINGS, translation: { mode: "dictionary", fallbackToLlm: false } });
+  await expect(page.locator("#ai-section")).toBeHidden();
+  await expect(page.locator("#prompt-section")).toBeHidden();
+  await expect(page.locator("#section-select option[value=ai-section]")).toHaveCount(0);
+  await expect(page.locator("select[name=knownWordList]")).toBeInViewport();
+  await page.locator("#section-select").selectOption("translation-section");
+  await expect(page.locator("#translation-heading")).toBeFocused();
+  await expect(page.locator("select[name=translationMode]")).toBeInViewport();
+  await page.locator("select[name=translationMode]").selectOption("llm");
+  await expect(page.locator("#ai-section")).toBeVisible();
+  await page.locator("input[name=aiEndpoint]").fill("not-an-address");
+  await page.locator("select[name=translationMode]").selectOption("dictionary");
+  await expect(page.locator("#ai-section")).toBeHidden();
+  await page.locator("input[name=learningWindowDays]").fill("8");
+  await page.keyboard.press("Control+s");
+  await expect(page.locator("#status")).toHaveText("已保存");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const requests = await page.evaluate(() => (Reflect.get(window, "__glossaUiFixture") as { requests: { type: string; payload: unknown }[] }).requests);
+  expect(requests.filter(request => request.type === "settings.patch").map(request => request.payload)).toEqual([
+    { patch: { learningWindowDays: 8 } }
+  ]);
+});
+
+test("shortcut cancellation, preview contrast and cache feedback stay local to their controls", async ({ page }) => {
+  await loadOptions(page);
+  await page.locator("#shortcut-capture").click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#shortcut-capture")).toHaveText("Alt");
+  await page.locator("#translate-shortcut-capture").click();
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#translate-shortcut-capture")).toHaveText("Alt+G");
+  await page.locator("#preview-dark").click();
+  await expect(page.locator("#preview-dark")).toHaveAttribute("aria-pressed", "true");
+  await page.locator("input[name=glossTextColor]").fill("#fff4c9");
+  await expect(page.locator("#contrast-status")).toContainText("不易看清");
+  await page.locator("#clear-gloss-cache").click();
+  await expect(page.locator("#cache-status")).toHaveText("释义缓存已清空");
+  await expect(page.locator("#save-settings")).toHaveAttribute("data-state", "dirty");
+  await expect(page.locator("#status")).toContainText("未保存");
+  await page.locator("#reset-appearance").click();
+  await expect(page.locator("#contrast-status")).toBeEmpty();
 });

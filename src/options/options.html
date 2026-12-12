@@ -3,145 +3,104 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Glossa 设置</title>
+    <title>Glossa 阅读设置</title>
+    <link rel="icon" href="../assets/icon-32.png">
     <link rel="stylesheet" href="../assets/theme.css">
+    <link rel="stylesheet" href="../assets/interface.css">
     <link rel="stylesheet" href="../assets/options.css">
   </head>
   <body>
     <main class="settings-shell">
       <aside class="settings-rail" aria-label="设置导航">
-        <div class="brand-block">
-          <img class="brand-logo" src="../assets/logo.png" alt="Glossa">
-          <span>英文阅读辅助</span>
-        </div>
-        <nav class="section-nav">
-          <a href="#reading-section">阅读</a>
+        <img class="brand-logo" src="../assets/logo.png" alt="Glossa">
+        <nav class="section-nav" aria-label="设置目录">
+          <a href="#reading-section">阅读偏好</a>
           <a href="#known-words-section">已掌握词汇</a>
           <a href="#appearance-section">释义样式</a>
-          <a href="#translation-section">翻译方式与 Jev</a>
-          <a href="#ai-section">普通 AI</a>
+          <a href="#translation-section">翻译方式</a>
+          <a href="#ai-section" data-online-settings>普通 AI</a>
           <a href="#anki-section">Anki</a>
-          <a href="#prompt-section">提示词</a>
+          <a href="#prompt-section" data-online-settings>提示词</a>
           <a href="#cache-section">缓存</a>
         </nav>
+        <a class="guide-link" href="../onboarding/onboarding.html" target="_blank" rel="noopener">使用指南 ↗</a>
       </aside>
 
-      <section class="settings-workspace">
+      <div class="settings-workspace">
         <header class="workspace-header">
-          <div>
-            <p class="document-label">Chrome 扩展设置</p>
-            <h1>阅读设置</h1>
-          </div>
-          <div class="header-actions">
-            <output id="status" role="status"></output>
-            <button id="retry-settings" class="secondary" type="button" hidden>重试加载</button>
-            <button id="save-settings" class="primary-action" type="submit" form="settings-form" data-state="clean" disabled>
-              <svg aria-hidden="true" viewBox="0 0 24 24">
-                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/>
-                <path d="M17 21v-8H7v8M7 3v5h8"/>
-              </svg>
-              <span class="save-label">保存设置</span>
-            </button>
-          </div>
+          <h1>阅读设置</h1>
+          <a class="mobile-logo" href="../onboarding/onboarding.html" target="_blank" rel="noopener" aria-label="打开使用指南">
+            <img src="../assets/logo.png" alt="Glossa">
+          </a>
+          <select id="section-select" aria-label="前往设置项"></select>
+          <output id="status" role="status"></output>
+          <button id="retry-settings" class="secondary-action" type="button" hidden>重试加载</button>
+          <button id="save-settings" class="primary-action" type="submit" form="settings-form" data-state="clean" aria-keyshortcuts="Meta+S Control+S" disabled>
+            <span class="save-label">保存设置</span>
+          </button>
         </header>
 
         <form id="settings-form" class="settings-form" novalidate>
           <section id="reading-section" class="settings-panel" aria-labelledby="reading-heading">
-            <div class="panel-heading">
-              <p>01</p>
-              <h2 id="reading-heading">阅读</h2>
-            </div>
-            <div class="field-grid">
-              <label>
-                加入 Anki 快捷键
-                <span class="field-help">按住这个快捷键，再点击单词，将它加入 Anki。</span>
-                <input name="shortcutKey" type="hidden">
-                <button id="shortcut-capture" class="secondary" type="button"></button>
-                <span id="shortcut-capture-error" class="field-help" role="status"></span>
-              </label>
-              <label>
-                翻译快捷键
-                <span class="field-help">在页面中按下这个快捷键来开启或关闭本页翻译。</span>
-                <input name="translateShortcutKey" type="hidden">
-                <button id="translate-shortcut-capture" class="secondary" type="button"></button>
-                <span id="translate-shortcut-capture-error" class="field-help" role="status"></span>
-              </label>
+            <h2 id="reading-heading">阅读偏好</h2>
+            <div class="preference">
               <label class="switch-field">
-                <span>
-                  自动翻译
-                  <small class="field-help">打开网页后自动为生词显示中文释义。</small>
+                <span>自动翻译英文网页
+                  <span class="field-help">关闭后，可为单个标签页开启翻译。</span>
                 </span>
-                <input name="autoTranslateEnabled" type="checkbox">
+                <input type="checkbox" role="switch" name="autoTranslateEnabled">
               </label>
-              <label>
-                加入 Anki 后继续显示释义（天）
-                <span class="field-help">加入 Anki 的词会在这段时间内继续显示中文释义，之后记为已掌握。</span>
-                <input name="learningWindowDays" type="number">
-              </label>
-              <label class="wide-field">
-                基础词表
-                <span class="field-help">不显示所选词表中单词的释义。</span>
+            </div>
+            <div class="preference">
+              <label class="preference-line">
+                <span>基础词表<span class="field-help">词表中的单词不会显示释义。</span></span>
                 <select name="knownWordList"></select>
               </label>
             </div>
-            <a class="setup-link" href="../onboarding/onboarding.html" target="_blank">重新打开首次设置</a>
+            <div class="preference">
+              <label class="preference-line">
+                <span>制卡后继续标注<span class="field-help">刚加入 Anki 的单词会在这段时间内反复显示释义。</span></span>
+                <span class="with-unit"><input name="learningWindowDays" type="number"><span>天</span></span>
+              </label>
+            </div>
+            <div class="preference shortcuts">
+              <div>
+                <h3>快捷键</h3>
+                <p class="field-help">点击按键开始录制，按 Esc 取消。</p>
+              </div>
+              <div>
+                <div class="shortcut-row">
+                  <span id="translation-key">切换翻译</span>
+                  <input name="translateShortcutKey" type="hidden">
+                  <button id="translate-shortcut-capture" class="keycap" type="button" aria-labelledby="translation-key translate-shortcut-capture" aria-describedby="translate-shortcut-capture-error"></button>
+                </div>
+                <span id="translate-shortcut-capture-error" class="field-error" role="status"></span>
+                <div class="shortcut-row">
+                  <span id="card-key">按住并点击，加入 Anki</span>
+                  <input name="shortcutKey" type="hidden">
+                  <button id="shortcut-capture" class="keycap" type="button" aria-labelledby="card-key shortcut-capture" aria-describedby="shortcut-capture-error"></button>
+                </div>
+                <span id="shortcut-capture-error" class="field-error" role="status"></span>
+              </div>
+            </div>
           </section>
 
-          <section id="known-words-section" class="settings-panel compact-panel" aria-labelledby="known-words-heading">
-            <div class="panel-heading">
-              <p>02</p>
-              <h2 id="known-words-heading">已掌握词汇</h2>
-            </div>
-            <div class="summary-row">
-              <p id="known-words-summary" class="field-help">正在读取已掌握词汇…</p>
-              <button id="open-known-words" class="secondary" type="button">
-                <svg aria-hidden="true" viewBox="0 0 24 24">
-                  <path d="M4 5h16M4 12h16M4 19h16"/>
-                  <path d="M8 5v14"/>
-                </svg>
-                管理词汇
-              </button>
+          <section id="known-words-section" class="settings-panel" aria-labelledby="known-words-heading">
+            <h2 id="known-words-heading">已掌握词汇</h2>
+            <div class="preference-line">
+              <div>
+                <p id="known-words-summary">正在读取词汇数量…</p>
+                <p class="field-help">读过释义的词会记在这里。移除一个词，就能再次看到它的释义。</p>
+              </div>
+              <button id="open-known-words" class="secondary-action" type="button">管理词汇</button>
             </div>
           </section>
 
           <section id="appearance-section" class="settings-panel" aria-labelledby="appearance-heading">
-            <div class="panel-heading">
-              <p>03</p>
-              <h2 id="appearance-heading">释义样式</h2>
-            </div>
+            <h2 id="appearance-heading">释义样式</h2>
             <div class="appearance-layout">
-              <div class="style-grid">
-                <label>
-                  文字颜色
-                  <span class="field-help">中文释义的文字颜色。</span>
-                  <input name="glossTextColor" type="color">
-                </label>
-                <label>
-                  背景颜色
-                  <span class="field-help">中文释义的背景颜色。</span>
-                  <input name="glossBackgroundColor" type="color">
-                </label>
-                <label>
-                  加入成功时的背景颜色
-                  <span class="field-help">成功加入 Anki 后，单词旁提示的背景颜色。</span>
-                  <input name="cardSuccessBackgroundColor" type="color">
-                </label>
-                <label>
-                  加入失败时的背景颜色
-                  <span class="field-help">加入 Anki 失败时，单词旁提示的背景颜色。</span>
-                  <input name="cardErrorBackgroundColor" type="color">
-                </label>
-                <label>
-                  <span class="field-heading">
-                    <span>背景不透明度</span>
-                    <output id="gloss-background-opacity-value" for="gloss-background-opacity">94%</output>
-                  </span>
-                  <span class="field-help">数值越高，背景越不透明。</span>
-                  <input id="gloss-background-opacity" name="glossBackgroundOpacity" type="range">
-                </label>
-                <label>
-                  字体
-                  <span class="field-help">中文释义使用的字体。</span>
+              <div class="appearance-controls">
+                <label>字体
                   <select name="glossFontFamily">
                     <option value="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">系统无衬线</option>
                     <option value="Georgia, Times New Roman, serif">衬线</option>
@@ -149,274 +108,150 @@
                     <option value="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">等宽</option>
                   </select>
                 </label>
-                <label>
-                  字号
-                  <span class="field-help">中文释义的文字大小。</span>
-                <input name="glossFontSize" type="number">
+                <label>字号（像素）<input name="glossFontSize" type="number"></label>
+                <label class="color">文字<input name="glossTextColor" type="color"></label>
+                <label class="color">背景<input name="glossBackgroundColor" type="color"></label>
+                <label class="color">制卡成功<input name="cardSuccessBackgroundColor" type="color"></label>
+                <label class="color">制卡失败<input name="cardErrorBackgroundColor" type="color"></label>
+                <label class="wide">
+                  <span>背景不透明度 <output id="gloss-background-opacity-value" for="gloss-background-opacity">94%</output></span>
+                  <input id="gloss-background-opacity" name="glossBackgroundOpacity" type="range">
                 </label>
+                <button type="button" class="text-action" id="reset-appearance">恢复默认外观</button>
               </div>
               <div id="gloss-preview" class="gloss-preview" aria-label="释义样式预览">
-                <p>
-                  The reader can
-                  <span class="preview-word">
-                    <strong class="preview-gloss">适应</strong>
-                    <span>adapt</span>
-                  </span>
-                  and understand
-                  <span class="preview-word">
-                    <strong class="preview-gloss preview-gloss-success">复杂</strong>
-                    <span>complex</span>
-                  </span>
-                  ideas while a failed request marks
-                  <span class="preview-word">
-                    <strong class="preview-gloss preview-gloss-error">×</strong>
-                    <span>failed</span>
-                  </span>
-                  in place.
-                </p>
+                <div class="preview-heading">
+                  <span>网页预览</span>
+                  <button type="button" aria-pressed="false" id="preview-dark">深色背景</button>
+                </div>
+                <p class="passage" lang="en">At <span data-meaning="黄昏">dusk</span>, a <span data-meaning="帆船">sailboat</span> glides into the <span data-meaning="港口">harbor</span>.</p>
+                <p class="feedback-sample" lang="en"><span data-meaning="✓ 灯塔" data-feedback="card-success">lighthouse</span> <span data-meaning="× 光束" data-feedback="card-error">beam</span></p>
+                <output id="contrast-status" role="status"></output>
               </div>
             </div>
           </section>
 
           <section id="translation-section" class="settings-panel" aria-labelledby="translation-heading">
-            <div class="panel-heading">
-              <p>04</p>
-              <h2 id="translation-heading">翻译方式与 Jev</h2>
-            </div>
-            <label>
-                翻译方式
-                <select name="translationMode">
-                  <option value="dictionary">本地词典（离线）</option>
-                  <option value="llm">普通 AI</option>
-                  <option value="dictionary-jev">Jev（从词典中选择释义）</option>
-                </select>
+            <h2 id="translation-heading">翻译方式</h2>
+            <label class="preference-line">释义来源
+              <select name="translationMode">
+                <option value="dictionary">本地词典（离线）</option>
+                <option value="llm">普通 AI</option>
+                <option value="dictionary-jev">词典 + Jev</option>
+              </select>
+            </label>
+            <p class="field-help translation-help" data-local-settings hidden>使用设备上的词典，不需要密钥。点开标注可查看更多词义。制卡时会保留原句和词典释义。</p>
+            <p class="field-help translation-help" data-online-settings>在线服务会收到待查的单词和所在句子。选择本地词典可以离线阅读。</p>
+            <div class="field-grid" data-dictionary-settings hidden>
+              <p class="field-help wide">Jev 从词典里选择符合原句的释义。未收录的词可以交给普通 AI 翻译。</p>
+              <label class="wide">Jev 接口地址<input name="jevEndpoint" type="url" autocomplete="off"></label>
+              <label class="wide">Jev API Key<input name="jevApiKey" type="password" autocomplete="off"></label>
+              <label>Jev 模型<input name="jevModel" autocomplete="off"></label>
+              <label>请求超时（秒）<input name="jevRequestTimeoutSeconds" type="number"></label>
+              <label class="checkbox-field wide">
+                <input name="fallbackToLlm" type="checkbox">
+                <span>词典未收录时使用普通 AI 翻译</span>
               </label>
-            <p class="field-help" data-local-settings hidden>无需密钥。直接显示词典中的常见释义，点开标注可查看其他词义。制卡会使用原句和词典释义。</p>
-            <div class="translation-service-fields" data-dictionary-settings hidden>
-              <label class="switch-field">
-                  <span>词典未收录时使用普通 AI 翻译</span>
-                  <input name="fallbackToLlm" type="checkbox">
-                </label>
-                <p class="field-help">Jev 根据上下文，从词典中选择中文释义。如果词典没有收录，且未启用普通 AI 或普通 AI 不可用，单词旁会显示红叉。</p>
-              <div class="field-grid">
-                <label class="wide-field">
-                  Jev 接口地址
-                  <input name="jevEndpoint" autocomplete="off">
-                </label>
-                <label>
-                  Jev API Key
-                  <input name="jevApiKey" type="password" autocomplete="off">
-                </label>
-                <label>
-                  Jev 模型
-                  <input name="jevModel" autocomplete="off">
-                </label>
-                <label>
-                  Jev 请求超时（秒）
-                  <input name="jevRequestTimeoutSeconds" type="number">
-                </label>
+              <div class="operation wide">
+                <button id="test-jev" class="secondary-action" type="button" data-state="idle">测试 Jev</button>
+                <output id="jev-status" class="inline-status" role="status"></output>
               </div>
-              <button id="test-jev" class="test-button" type="button" data-state="idle" aria-label="测试 Jev">
-                <span class="test-label">测试 Jev</span>
-                <span class="test-spinner" aria-hidden="true"></span>
-                <svg class="test-icon test-icon-success" aria-hidden="true" viewBox="0 0 24 24">
-                  <path d="M20 6 9 17l-5-5"/>
-                </svg>
-                <svg class="test-icon test-icon-error" aria-hidden="true" viewBox="0 0 24 24">
-                  <path d="M12 8v5M12 17h.01M10.3 4.5 2.7 18a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 4.5a2 2 0 0 0-3.4 0Z"/>
-                </svg>
-              </button>
-              <output id="jev-status" class="inline-status" role="status"></output>
             </div>
           </section>
 
-          <div class="settings-grid">
-            <section id="ai-section" class="settings-panel" aria-labelledby="ai-heading">
-              <div class="panel-heading">
-                <p>05</p>
-                <h2 id="ai-heading">普通 AI</h2>
+          <section id="ai-section" class="settings-panel" aria-labelledby="ai-heading" data-online-settings>
+            <h2 id="ai-heading">普通 AI</h2>
+            <p class="field-help">使用在线服务时，普通 AI 负责生成 Anki 卡片。密钥只保存在本机浏览器中，请使用可信的接口地址。</p>
+            <div class="field-grid">
+              <label>AI 服务<select name="provider"></select></label>
+              <label>模型<input name="modelVersion" autocomplete="off"></label>
+              <label class="wide">AI 接口地址<input name="aiEndpoint" type="url" autocomplete="off"></label>
+              <label class="wide" data-ai-field="api-key">API Key<input name="apiKey" type="password" autocomplete="off"></label>
+              <label data-ai-field="reasoning">推理强度<select name="reasoningEffort"></select></label>
+              <label>请求超时（秒）<input name="aiRequestTimeoutSeconds" type="number"></label>
+              <div class="operation wide">
+                <button id="test-ai" class="secondary-action" type="button" data-state="idle">测试 AI 连接</button>
+                <output id="ai-status" class="inline-status" role="status"></output>
               </div>
-              <label>
-                AI 服务
-                <span class="field-help">普通 AI 根据上下文生成中文释义，也用于生成 Anki 卡片。使用 Jev 时，可以让普通 AI 翻译词典未收录的生词。</span>
-                <select name="provider"></select>
-              </label>
-              <label>
-                AI 接口地址
-                <span class="field-help">填写所选 AI 服务提供的接口地址。</span>
-                <input name="aiEndpoint" autocomplete="off">
-              </label>
-              <label data-ai-field="api-key">
-                AI API Key
-                <span class="field-help">填写 AI 服务提供的 API Key。</span>
-                <input name="apiKey" type="password" autocomplete="off">
-              </label>
-              <label>
-                模型
-                <span class="field-help">填写该服务支持的模型名称。</span>
-                <input name="modelVersion" autocomplete="off">
-              </label>
-              <label data-ai-field="reasoning">
-                推理强度
-                <span class="field-help">调整模型的推理强度，仅对支持此选项的模型生效。</span>
-                <select name="reasoningEffort"></select>
-              </label>
-              <label>
-                AI 请求超时（秒）
-                <span class="field-help">单次 AI 请求等待响应的最长时间。</span>
-                <input name="aiRequestTimeoutSeconds" type="number">
-              </label>
-              <button id="test-ai" class="test-button" type="button" data-state="idle" aria-label="测试 AI">
-                <span class="test-label">测试 AI</span>
-                <span class="test-spinner" aria-hidden="true"></span>
-                <svg class="test-icon test-icon-success" aria-hidden="true" viewBox="0 0 24 24">
-                  <path d="M20 6 9 17l-5-5"/>
-                </svg>
-                <svg class="test-icon test-icon-error" aria-hidden="true" viewBox="0 0 24 24">
-                  <path d="M12 8v5M12 17h.01M10.3 4.5 2.7 18a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 4.5a2 2 0 0 0-3.4 0Z"/>
-                </svg>
-              </button>
-              <output id="ai-status" class="inline-status" role="status"></output>
-            </section>
-
-            <section id="anki-section" class="settings-panel" aria-labelledby="anki-heading">
-              <div class="panel-heading">
-                <p>06</p>
-                <h2 id="anki-heading">Anki</h2>
-              </div>
-              <label>
-                AnkiConnect 接口地址
-                <span class="field-help">AnkiConnect 的连接地址。使用时需要保持 Anki 打开。</span>
-                <input name="ankiEndpoint" autocomplete="off">
-              </label>
-              <label>
-                Anki 牌组
-                <span class="field-help">新卡片保存到这个牌组。</span>
-                <select name="ankiDeck" aria-describedby="anki-catalog-help" disabled></select>
-              </label>
-              <label>
-                Anki 卡片模板
-                <span class="field-help">新卡片使用的模板，必须包含 Front 和 Back 字段。</span>
-                <select name="ankiModelName" aria-describedby="anki-catalog-help" disabled></select>
-              </label>
-              <label>
-                Anki 请求超时（秒）
-                <span class="field-help">单次 AnkiConnect 请求等待响应的最长时间。</span>
-                <input name="ankiRequestTimeoutSeconds" type="number">
-              </label>
-              <label>
-                重复加入提示时长（秒）
-                <span class="field-help">再次加入同一个词时，确认提示的显示时间。</span>
-                <input name="duplicatePromptSeconds" type="number">
-              </label>
-              <div class="anki-actions">
-                <button id="refresh-anki" class="secondary" type="button" data-state="idle" aria-label="刷新牌组与模板" title="刷新牌组与模板">
-                  <span class="test-spinner" aria-hidden="true"></span>
-                  <svg class="test-icon refresh-icon" aria-hidden="true" viewBox="0 0 24 24">
-                    <path d="M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5"/>
-                  </svg>
-                  <span>刷新牌组与模板</span>
-                </button>
-                <button id="test-anki" class="test-button" type="button" data-state="idle" aria-label="测试 Anki">
-                  <span class="test-label">测试 Anki</span>
-                  <span class="test-spinner" aria-hidden="true"></span>
-                  <svg class="test-icon test-icon-success" aria-hidden="true" viewBox="0 0 24 24">
-                    <path d="M20 6 9 17l-5-5"/>
-                  </svg>
-                  <svg class="test-icon test-icon-error" aria-hidden="true" viewBox="0 0 24 24">
-                    <path d="M12 8v5M12 17h.01M10.3 4.5 2.7 18a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 4.5a2 2 0 0 0-3.4 0Z"/>
-                  </svg>
-                </button>
-              </div>
-              <p id="anki-catalog-help" class="field-help" role="status">请先打开 Anki，再刷新牌组与模板。</p>
-              <button id="reset-card-history" class="secondary danger-action" type="button">重置制卡记录</button>
-              <output id="anki-status" class="inline-status" role="status"></output>
-            </section>
-          </div>
-
-          <section id="prompt-section" class="settings-panel" aria-labelledby="prompt-heading">
-            <div class="panel-heading">
-              <p>07</p>
-              <h2 id="prompt-heading">提示词</h2>
             </div>
-            <label>
-              <span class="field-heading">
-                <span>释义提示词</span>
-                <button id="reset-gloss-prompt" class="icon-button compact-icon-button" type="button" aria-label="重置释义提示词" title="重置释义提示词">
-                  <svg class="test-icon reset-icon" aria-hidden="true" viewBox="0 0 24 24">
-                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/>
-                  </svg>
-                </button>
-              </span>
-              <span class="field-help">告诉 AI 如何为网页中的生词生成中文释义。</span>
-              <textarea name="glossPrompt" rows="5"></textarea>
-            </label>
-            <label>
-              <span class="field-heading">
-                <span>Anki 卡片提示词</span>
-                <button id="reset-anki-prompt" class="icon-button compact-icon-button" type="button" aria-label="重置 Anki 卡片提示词" title="重置 Anki 卡片提示词">
-                  <svg class="test-icon reset-icon" aria-hidden="true" viewBox="0 0 24 24">
-                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/>
-                  </svg>
-                </button>
-              </span>
-              <span class="field-help">告诉 AI 如何生成 Anki 卡片的正面和背面。</span>
-              <textarea name="ankiPrompt" rows="5"></textarea>
-            </label>
           </section>
 
-          <section id="cache-section" class="settings-panel compact-panel" aria-labelledby="cache-heading">
-            <div class="panel-heading">
-              <p>08</p>
-              <h2 id="cache-heading">缓存</h2>
+          <section id="anki-section" class="settings-panel" aria-labelledby="anki-heading">
+            <h2 id="anki-heading">Anki</h2>
+            <p class="field-help">在电脑版 Anki 安装 <a href="https://ankiweb.net/shared/info/2055492159" target="_blank" rel="noreferrer">AnkiConnect ↗</a>，插件代码为 <code>2055492159</code>。保持 Anki 打开，再刷新牌组与模板。</p>
+            <div class="field-grid">
+              <label class="wide">AnkiConnect 接口地址<input name="ankiEndpoint" type="url" autocomplete="off"></label>
+              <div class="operation wide">
+                <button id="refresh-anki" class="secondary-action" type="button" data-state="idle">刷新牌组与模板</button>
+                <p id="anki-catalog-help" class="field-help" role="status">请先打开 Anki，再刷新牌组与模板。</p>
+              </div>
+              <label>牌组<select name="ankiDeck" aria-describedby="anki-catalog-help" disabled></select></label>
+              <label>卡片模板<select name="ankiModelName" aria-describedby="anki-catalog-help" disabled></select></label>
+              <label>请求超时（秒）<input name="ankiRequestTimeoutSeconds" type="number"></label>
+              <label>重复加入提示时长（秒）<input name="duplicatePromptSeconds" type="number"></label>
+              <div class="operation wide">
+                <button id="test-anki" class="secondary-action" type="button" data-state="idle">测试 Anki 连接</button>
+                <output id="anki-status" class="inline-status" role="status"></output>
+              </div>
             </div>
-            <div class="summary-row">
-              <label>
-                中文释义缓存有效期（小时）
-                <span class="field-help">在有效期内复用已生成的中文释义，减少重复请求。</span>
-                <input name="glossCacheTtlHours" type="number">
-              </label>
-              <button id="clear-gloss-cache" class="secondary danger-action" type="button">
-                <svg aria-hidden="true" viewBox="0 0 24 24">
-                  <path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15"/>
-                </svg>
-                清空释义缓存
-              </button>
+            <div class="preference-line divider">
+              <p class="field-help">清空 Glossa 的制卡记录后，重复添加单词时不再提示。Anki 中已有的卡片会保留。</p>
+              <button id="reset-card-history" class="text-action" type="button">重置制卡记录</button>
+            </div>
+          </section>
+
+          <section id="prompt-section" class="settings-panel" aria-labelledby="prompt-heading" data-online-settings>
+            <h2 id="prompt-heading">提示词</h2>
+            <div class="prompt-title">
+              <label for="gloss-prompt">中文释义</label>
+              <button id="reset-gloss-prompt" class="text-action" type="button">重置释义提示词</button>
+            </div>
+            <textarea id="gloss-prompt" name="glossPrompt" rows="4" lang="en"></textarea>
+            <div class="prompt-title">
+              <label for="anki-prompt">Anki 卡片</label>
+              <button id="reset-anki-prompt" class="text-action" type="button">重置 Anki 卡片提示词</button>
+            </div>
+            <textarea id="anki-prompt" name="ankiPrompt" rows="5" lang="en"></textarea>
+          </section>
+
+          <section id="cache-section" class="settings-panel" aria-labelledby="cache-heading">
+            <h2 id="cache-heading">缓存</h2>
+            <label class="preference-line">
+              <span>释义保留时长<span class="field-help">有效期内再次遇到相同语境，优先使用已保存的释义。</span></span>
+              <span class="with-unit"><input name="glossCacheTtlHours" type="number"><span>小时</span></span>
+            </label>
+            <div class="operation divider">
+              <button id="clear-gloss-cache" class="secondary-action" type="button">清空释义缓存</button>
+              <output id="cache-status" class="inline-status" role="status"></output>
             </div>
           </section>
         </form>
-      </section>
+      </div>
 
-      <dialog id="known-words-dialog" class="known-words-dialog" aria-labelledby="known-words-dialog-heading">
-        <div class="known-words-dialog-header">
-          <div>
-            <h2 id="known-words-dialog-heading">已掌握词汇</h2>
+      <dialog id="known-words-dialog" aria-labelledby="known-words-dialog-heading">
+        <header>
+          <h2 id="known-words-dialog-heading">已掌握词汇</h2>
+          <button id="close-known-words" type="button" aria-label="关闭已掌握词汇">×</button>
+        </header>
+        <div class="word-filters">
+          <input id="known-words-search" aria-label="搜索已掌握词汇" type="search" placeholder="输入单词或部分字母" autocomplete="off" autofocus>
+          <nav id="known-words-nav" aria-label="按首字母筛选"></nav>
+        </div>
+        <div id="known-words-list" aria-label="已掌握词汇" role="list" tabindex="0"></div>
+        <div class="results-footer">
+          <output id="known-words-search-summary" role="status"></output>
+          <div id="words-pages" hidden>
+            <button id="words-previous" class="text-action" type="button">上一页</button>
+            <button id="words-next" class="text-action" type="button">下一页</button>
           </div>
-          <button id="close-known-words" class="icon-button" type="button" aria-label="关闭已掌握词汇" title="关闭已掌握词汇">
-            <svg class="test-icon close-icon" aria-hidden="true" viewBox="0 0 24 24">
-              <path d="M18 6 6 18M6 6l12 12"/>
-            </svg>
-          </button>
         </div>
-        <form id="known-word-form" class="known-word-tools">
-          <label>
-            添加词汇
-            <span class="field-help">添加后，不再显示这个词的释义。</span>
-            <input id="known-word-input" autocomplete="off">
-          </label>
-          <button id="add-known-word" class="secondary" type="submit">添加</button>
-          <button id="clear-known-words" class="secondary danger-action" type="button">清空已掌握词汇</button>
-          <output id="known-words-status" class="inline-status" role="status"></output>
+        <form id="known-word-form">
+          <input id="known-word-input" aria-label="添加已掌握词汇" placeholder="输入已掌握的英文单词" autocomplete="off">
+          <button id="add-known-word" class="secondary-action" type="submit">添加</button>
+          <button id="clear-known-words" class="text-action" type="button">清空已掌握词汇</button>
+          <output id="known-words-status" role="status"></output>
+          <button id="words-retry" type="button" class="text-action" hidden>重新读取</button>
         </form>
-        <label class="known-words-search">
-          搜索已掌握词汇
-          <input id="known-words-search" type="search" placeholder="输入单词或部分字母" autocomplete="off">
-        </label>
-        <output id="known-words-search-summary" class="field-help" role="status"></output>
-        <div class="known-words-browser">
-          <nav id="known-words-nav" class="known-words-nav" aria-label="已掌握词汇字母索引"></nav>
-          <div id="known-words-list" class="known-words-list" role="list"></div>
-        </div>
       </dialog>
     </main>
     <script type="module" src="../options.js"></script>
