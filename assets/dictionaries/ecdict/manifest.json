@@ -21,6 +21,12 @@
     "entries": 400453,
     "inflections": "Original forms (exchange 0) and reverse mappings for p,d,i,3,r,t,s; all source translations retained."
   },
+  "phrases": {
+    "file": "phrases.json.gz",
+    "sha256": "0be17aae5da5a0680848dd0ab23c30507fa2af6cb377ccbebbbe3ff1e240cc96",
+    "bytes": 334536,
+    "entries": 5108
+  },
   "partitions": {
     "a": {
       "file": "a.json.gz",

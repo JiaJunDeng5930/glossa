@@ -1,4 +1,5 @@
 import { partitionName, RareWords, wordHash } from "../src/shared/services/dictionaryTable.ts";
+import { assertPhrases, compilePhrases } from "./dictionaryPhrases.ts";
 import { compileReadingLists, encodeTable } from "./packDictionary.ts";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
@@ -18,6 +19,13 @@ const wordPattern = /^[a-z]+(?:[-'][a-z]+)*$/;
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.argv.includes("--check")) await checkEcdictAssets();
   else await generateAssets();
+}
+
+function compressJson(value) {
+  const compressed = gzipSync(Buffer.from(JSON.stringify(value)), { level: 9 });
+  // Keep the OS byte of the original partitions stable across build hosts.
+  compressed[9] = 19;
+  return compressed;
 }
 
 async function generateAssets() {
@@ -65,11 +73,14 @@ async function generateAssets() {
   const sorted = [...entries].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
   for (const initial of "abcdefghijklmnopqrstuvwxyz") {
     const partition = Object.fromEntries(sorted.filter(([word]) => word[0] === initial).map(([word, [translations, bases]]) => [word, [[...translations], [...bases].filter((base) => entries.has(base)).sort()]]));
-    const output = gzipSync(Buffer.from(JSON.stringify(partition)), { level: 9 });
+    const output = compressJson(partition);
     const file = `${initial}.json.gz`;
     await writeFile(resolve(assetRoot, file), output);
     partitions[initial] = { file, sha256: sha256(output), bytes: output.length, entries: Object.keys(partition).length };
   }
+  const phrases = compilePhrases(rows, wordColumn, translationColumn, entries);
+  const phraseData = compressJson(phrases);
+  await writeFile(resolve(assetRoot, "phrases.json.gz"), phraseData);
   await writeFile(resolve(assetRoot, "manifest.json"), `${JSON.stringify({
     id: "ecdict",
     version: dictionaryVersion,
@@ -77,6 +88,7 @@ async function generateAssets() {
     source: { repository: "https://github.com/skywind3000/ECDICT", commit: sourceCommit, url: `${sourceRoot}/ecdict.csv`, sha256: sourceSha256, rows: rows.length },
     license: { spdx: "MIT", file: "LICENSE", url: `${sourceRoot}/LICENSE`, sha256: licenseSha256 },
     coverage: { headwordPattern: "[A-Za-z]+(?:[-'][A-Za-z]+)*", translatedRows, entries: entries.size, inflections: "Original forms (exchange 0) and reverse mappings for p,d,i,3,r,t,s; all source translations retained." },
+    phrases: { file: "phrases.json.gz", sha256: sha256(phraseData), bytes: phraseData.length, entries: Object.keys(phrases).length },
     partitions
   }, null, 2)}\n`);
   await checkEcdictAssets();
@@ -122,7 +134,8 @@ export async function packEcdictAssets() {
   });
   add("common", common, rare);
   for (const [name, entries] of partitionsByName) add(name, entries);
-  const manifest = { ...source, format: 4, partitions };
+  const manifest = { ...source, format: 5, partitions };
+  delete manifest.phrases;
   files.set("manifest.json", JSON.stringify(manifest));
   return { source, files, readingLists: compileReadingLists(presets, common) };
 }
@@ -131,10 +144,15 @@ export async function checkEcdictAssets(partitionReady) {
   const manifest = JSON.parse(await readFile(resolve(assetRoot, "manifest.json"), "utf8"));
   if (manifest.id !== "ecdict" || manifest.version !== dictionaryVersion || manifest.format !== 1 || manifest.source.sha256 !== sourceSha256) throw new Error("ECDICT manifest identity or source mismatch.");
   assertHash(await readFile(resolve(assetRoot, "LICENSE")), licenseSha256, "ECDICT license");
-  const expectedFiles = new Set(["manifest.json", "LICENSE"]);
+  const expectedFiles = new Set(["manifest.json", "LICENSE", "phrases.json.gz"]);
+  if (manifest.phrases?.file !== "phrases.json.gz") throw new Error("ECDICT phrases missing.");
+  const data = await readFile(resolve(assetRoot, "phrases.json.gz"));
+  assertHash(data, manifest.phrases.sha256, "ECDICT phrases");
+  const phrases = new Map(Object.entries(JSON.parse(gunzipSync(data).toString("utf8"))));
+  if (data.length !== manifest.phrases.bytes || phrases.size !== manifest.phrases.entries) throw new Error("ECDICT phrase count or size mismatch.");
   const words = new Set();
   const baseWords = new Set();
-  let bytes = 0;
+  let bytes = data.length;
   for (const [initial, partition] of Object.entries(manifest.partitions)) {
     if (!/^[a-z]$/.test(initial) || partition.file !== `${initial}.json.gz`) throw new Error("Invalid ECDICT partition path.");
     expectedFiles.add(partition.file);
@@ -146,11 +164,18 @@ export async function checkEcdictAssets(partitionReady) {
     if (Object.keys(content).length !== partition.entries) throw new Error(`ECDICT entry count mismatch: ${initial}`);
     for (const [word, entry] of Object.entries(content)) {
       if (!wordPattern.test(word) || word[0] !== initial || !Array.isArray(entry) || entry.length !== 2 || !entry.every((values) => Array.isArray(values) && values.every((value) => typeof value === "string" && value.trim() !== ""))) throw new Error(`Invalid ECDICT entry: ${word}`);
+      const hints = phrases.get(word);
+      if (hints) {
+        assertPhrases(word, entry[0], hints);
+        entry.push(hints);
+        phrases.delete(word);
+      }
       words.add(word);
       entry[1].forEach((base) => baseWords.add(base));
     }
     partitionReady?.(initial, content);
   }
+  if (phrases.size) throw new Error("Orphaned ECDICT phrase hints.");
   if (Object.keys(manifest.partitions).length !== 26 || words.size !== manifest.coverage.entries) throw new Error("ECDICT coverage mismatch.");
   for (const word of baseWords) if (!words.has(word)) throw new Error(`Unresolved ECDICT base: ${word}`);
   for (const file of await readdir(assetRoot)) if (!expectedFiles.has(file)) throw new Error(`Unclassified ECDICT asset: ${file}`);

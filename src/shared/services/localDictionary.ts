@@ -1,13 +1,10 @@
 import { createDiagnosticError } from "../errors";
 import type { AnkiCard, TokenCandidate } from "../types";
 import type { Dictionary, DictionarySense } from "./dictionary";
+import { contextDefinition } from "./dictionaryContext";
+import { readableDefinition } from "./dictionarySenses";
 
-// Inflected entries can consist entirely of a pointer such as “go 的过去式”.
-// Their base senses are already present in the lookup, in source order.
-const formNote = /[a-z'-]+\s*的(?:名词|动词|形容词)?(?:复数|过去|现在分词|第三人称|比较级|最高级|单数)/i;
-const trailingForm = /[（(]\s*[a-z'-]+\s*的[^（）()]*[）)]\s*$/i;
-
-export const LOCAL_READING_VERSION = "local-v2";
+export const LOCAL_READING_VERSION = "local-v3";
 
 interface ReadingContext {
   sentence: string;
@@ -40,6 +37,7 @@ function usage({ sentence, token: { surface, startOffset, endOffset } }: Reading
   }
   if (finiteVerb.test(previous) || (previous === "to" && article.test(next))
     || (/(?:ed|ing)$/.test(word) && (auxiliary.test(previous) || /,\s*$/.test(before)))
+    || (/(?:ed|ing)$/.test(word) && article.test(next))
     || (/s$/.test(word) && previous && !preposition.test(previous) && (article.test(next) || preposition.test(next)))) {
     return { part: "verb", base: !/^(?:to|can|could|will|would|must|shall|should|may|might|cannot)$/.test(previous) };
   }
@@ -57,17 +55,18 @@ function partOfSpeech(label = ""): string {
 function meanings(senses: readonly DictionarySense[], context?: ReadingContext): Meaning[] {
   const preferred = context && usage(context);
   const original = context?.token.surface.toLowerCase();
+  const matched = context && contextDefinition(senses, context.sentence, context.token, preferred?.part);
   const candidates: Meaning[] = [];
   for (const { definition, partOfSpeech: label, headword } of senses) {
-    const text = definition.replace(trailingForm, "").trim();
-    if (!text || formNote.test(text) || !/\p{Script=Han}/u.test(text)) continue;
+    const text = readableDefinition(definition);
+    if (!text) continue;
     const part = partOfSpeech(label);
     // Keep specialist terms and expansions of acronyms available on demand.
     // Within each group ECDICT order stays stable.
     const specialist = text.startsWith("[") || text.startsWith("【") || part === "abbr.";
     const mismatch = preferred && part !== preferred.part;
     const inflected = preferred?.base && headword && headword === original;
-    const priority = (specialist ? 4 : 0) + (mismatch ? 2 : 0) + (inflected ? 1 : 0);
+    const priority = matched === definition ? -1 : (specialist ? 4 : 0) + (mismatch ? 2 : 0) + (inflected ? 1 : 0);
     candidates.push({ text, priority, part });
   }
   if (!candidates.length) return [...new Set(senses.map(sense => sense.definition))]

@@ -18,6 +18,22 @@ describe("content scanner", () => {
     expect(result.tokens[0]).toMatchObject({ startOffset: 3, endOffset: 5 });
   });
 
+  it("admits a different meaning just once and keeps ordinary or unconfirmed repetitions sparse", async () => {
+    document.body.innerHTML = `
+      <p>A <em>beam</em> of light crossed a wooden beam. Another steel beam was visible.</p>
+      <p>A laser beam reached the other wall.</p>
+      <p>She saw the saw. They saw it too.</p>
+      <p>A crane stood there. A crane stood there again.</p>
+    `;
+    const collect = async (options: ScanChunkOptions) => {
+      const { tokens } = await scanDocumentText(document, new Set(), options);
+      return tokens.filter(t => ["beam", "saw", "crane"].includes(t.lemma)).map(t => t.lemma);
+    };
+    expect(await collect({ distinguishMeanings: true })).toEqual(["beam", "beam", "saw", "saw", "crane"]);
+    expect(await collect({ distinguishMeanings: true, maxOccurrencesPerLemma: 1 })).toEqual(["beam", "saw", "crane"]);
+    expect(await collect({})).toEqual(["beam", "saw", "crane"]);
+  });
+
   it("extracts English word candidates with sentence context and skips inert text", async () => {
     document.body.innerHTML = `
       <main>

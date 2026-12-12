@@ -27,7 +27,7 @@ const staticPages = [
 let dictionary = await packEcdictAssets();
 let dictionaryChanged = false;
 const dictionaryRoot = "dictionaries/ecdict/";
-const sourceParts = Object.values(dictionary.source.partitions).map(part => dictionaryRoot + part.file);
+const sourceParts = [...Object.values(dictionary.source.partitions), dictionary.source.phrases].map(part => dictionaryRoot + part.file);
 const publishedAssetPaths = [
   dictionaryRoot + dictionary.source.license.file,
   "icon-16.png",
