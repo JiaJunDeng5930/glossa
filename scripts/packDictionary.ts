@@ -19,3 +19,46 @@ export function encodeTable(entries: ReadonlyMap<string, DictionaryEntry>, rare?
   if (offset !== size) throw new Error("Incomplete dictionary table");
   return buffer;
 }
+
+// Only expand a relationship recorded by ECDICT. Stripping suffixes from
+// arbitrary page text would, for example, turn "news" into "new".
+function familiarBase(word: string, [translations, bases]: DictionaryEntry): string | undefined {
+  const base = bases[0];
+  if (!base || bases.length !== 1 || !/^[a-z]+$/.test(base)) return;
+  if (translations.every(value => /^(?:v\.\s*)?[a-z]+\s*的(?:过去式|过去分词|复数|现在分词)(?:和过去分词)?(?:形式)?$/i.test(value))) {
+    return base;
+  }
+  if (word === base + "s" || word === base + "es" || (base.endsWith("y") && word === base.slice(0, -1) + "ies")) {
+    return base;
+  }
+  // Retain independent nouns and adjectives such as building and learned,
+  // and irregular homographs such as saw and left.
+  if (translations.some(value => /(?:^|\\n|\n)\s*(?:n|a|adj|adv|prep)\./i.test(value))) return;
+  const stem = base.endsWith("e") ? base.slice(0, -1) : base;
+  const doubled = base + base.at(-1);
+  if (word === stem + "ing" || word === base + "ing" || word === doubled + "ing"
+    || word === stem + "ed" || word === doubled + "ed"
+    || (base.endsWith("y") && word === base.slice(0, -1) + "ied")
+    || (base.endsWith("ie") && word === base.slice(0, -2) + "ying")) return base;
+}
+
+export function compileReadingLists(
+  lists: ReadonlyMap<string, ReadonlySet<string>>,
+  entries: ReadonlyMap<string, DictionaryEntry>
+): Map<string, string> {
+  const forms = new Map<string, string[]>();
+  for (const [word, entry] of entries) {
+    const base = familiarBase(word, entry);
+    if (!base) continue;
+    const related = forms.get(base) ?? [];
+    related.push(word);
+    forms.set(base, related);
+  }
+  const output = new Map<string, string>();
+  for (const [file, preset] of lists) {
+    const words = new Set(preset);
+    for (const base of preset) for (const word of forms.get(base) ?? []) words.add(word);
+    output.set("reading-" + file, [...words].sort().join("\n") + "\n");
+  }
+  return output;
+}

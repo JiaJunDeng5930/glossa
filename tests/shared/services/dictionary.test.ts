@@ -1,6 +1,8 @@
 // @vitest-environment node
+import { readFile } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { encodeTable } from "../../../scripts/packDictionary";
+import { KNOWN_WORD_LISTS } from "../../../src/shared/knownWordLists";
 import type { DictionaryEntry } from "../../../src/shared/services/dictionaryTable";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { EcdictDictionary, dictionaryIdentity } from "../../../src/shared/services/dictionary";
@@ -8,11 +10,12 @@ import { EcdictDictionary, dictionaryIdentity } from "../../../src/shared/servic
 const assetUrl = (path: string) => path;
 const lookupWord = (word: string) => ({ surface: word, lemma: word.toLowerCase() });
 
+let readingLists: ReadonlyMap<string, string>;
 let files: ReadonlyMap<string, Uint8Array<ArrayBuffer>>;
 
 beforeAll(async () => {
   const { packEcdictAssets } = await import(resolve("scripts/ecdict.mjs"));
-  files = (await packEcdictAssets()).files;
+  ({ files, readingLists } = await packEcdictAssets());
 }, 120_000);
 
 function assetFetch() {
@@ -24,6 +27,21 @@ function dictionary(fetchImpl: ReturnType<typeof assetFetch>): EcdictDictionary 
 }
 
 describe("ECDICT dictionary", () => {
+  it("compiles the seven presets with confirmed forms without hiding unrelated headwords", async () => {
+    expect(readingLists.size).toBe(KNOWN_WORD_LISTS.length);
+    for (const { file, id } of KNOWN_WORD_LISTS) {
+      const original = (await readFile(resolve("assets/known-wordlists", id + ".txt"), "utf8")).toLowerCase().trim().split(/\s+/);
+      const compiled = new Set(readingLists.get(basename(file))!.trim().split("\n"));
+      expect(original.filter(word => !compiled.has(word))).toEqual([]);
+      expect(compiled.size).toBeGreaterThan(original.length);
+    }
+    const words = new Set(readingLists.get("reading-junior-high.txt")!.trim().split("\n"));
+    for (const form of ["see", "sees", "years", "seconds", "carries", "climbed", "catches", "went"]) {
+      expect(words.has(form), form).toBe(true);
+    }
+    for (const word of ["lighthouse", "saw", "learned", "glides"]) expect(words.has(word), word).toBe(false);
+  });
+
   it("uses the versioned packaged dictionary and returns every bank sense with stable identity", async () => {
     const fetchImpl = assetFetch();
     const client = dictionary(fetchImpl);

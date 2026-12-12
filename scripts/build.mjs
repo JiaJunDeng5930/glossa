@@ -24,7 +24,8 @@ const staticPages = [
   ["src/popup/popup.html", "popup/popup.html", "popup.js"]
 ];
 
-const dictionary = await packEcdictAssets();
+let dictionary = await packEcdictAssets();
+let dictionaryChanged = false;
 const dictionaryRoot = "dictionaries/ecdict/";
 const sourceParts = Object.values(dictionary.source.partitions).map(part => dictionaryRoot + part.file);
 const publishedAssetPaths = [
@@ -104,6 +105,10 @@ async function copyStaticFiles() {
   for (const [source, target] of staticPages) {
     await copyFile(resolve(root, source), resolve(dist, target));
   }
+  if (dictionaryChanged) {
+    dictionaryChanged = false;
+    dictionary = await packEcdictAssets();
+  }
   await rm(resolve(dist, "assets"), { recursive: true, force: true });
   await copyPublishedAssets();
   await writeThemeCss();
@@ -136,6 +141,9 @@ async function copyPublishedAssets() {
     await mkdir(dirname(target), { recursive: true });
     await copyFile(resolve(sourceRoot, assetPath), target);
   }
+  for (const [file, data] of dictionary.readingLists) {
+    await writeFile(resolve(dist, "assets/known-wordlists", file), data);
+  }
   for (const [file, data] of dictionary.files) {
     await writeFile(resolve(dist, "assets", dictionaryRoot, file), data);
   }
@@ -159,6 +167,9 @@ async function validateBuildArtifacts() {
     await assertFile(resolve(dist, "assets", assetPath), `asset ${assetPath}`);
   }
 
+  for (const file of dictionary.readingLists.keys()) {
+    await assertFile(resolve(dist, "assets/known-wordlists", file), file);
+  }
   for (const file of dictionary.files.keys()) {
     await assertFile(resolve(dist, "assets", dictionaryRoot, file), file);
   }
@@ -309,7 +320,10 @@ function watchStaticFiles(onChange) {
     watchStaticPath(resolve(root, "src/options"), false, (filename) => filename === "options.html", onChange),
     watchStaticPath(resolve(root, "src/popup"), false, (filename) => filename === "popup.html", onChange),
     watchStaticPath(resolve(root, "src/shared"), false, (filename) => filename === "theme.json", onChange),
-    watchStaticPath(resolve(root, "assets"), true, () => true, onChange)
+    watchStaticPath(resolve(root, "assets"), true, filename => {
+      if (!filename || /^(?:dictionaries|known-wordlists)\//.test(filename)) dictionaryChanged = true;
+      return true;
+    }, onChange)
   ];
 
   return () => {
@@ -322,7 +336,7 @@ function watchStaticFiles(onChange) {
 function watchStaticPath(path, recursive, shouldCopy, onChange) {
   return watchFs(path, { persistent: true, recursive }, (_eventType, filename) => {
     const watchedFilename = normalizeWatchedFilename(filename);
-    if (watchedFilename === "" || shouldCopy(watchedFilename)) {
+    if (shouldCopy(watchedFilename) || watchedFilename === "") {
       onChange();
     }
   });
